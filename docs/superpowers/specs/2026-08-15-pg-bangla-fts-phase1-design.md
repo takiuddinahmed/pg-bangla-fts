@@ -198,9 +198,27 @@ clusters, and expected examples.
 **committed and shipped in the release tarball**, and CI regenerates and fails on any diff —
 so building the extension never requires Python.
 
-Rule-selection semantics are defined formally in the spec *before* the validator is written;
-otherwise "unreachable" and "shadowed" rule detection cannot be sound when guards, ordering,
-normalization and minimum lengths interact.
+Rule-selection semantics are defined formally *before* the validator is written; otherwise
+"unreachable" and "shadowed" rule detection cannot be sound when guards, ordering, normalization
+and minimum lengths interact. They are now written down in
+`docs/findings/2026-08-15-rule-shape.md` §5. **Units are codepoints** — never bytes, never
+grapheme clusters.
+
+**Not everything can be data.** Reading the vendored sources showed that 4 of the 13
+normalization rules — Khio, Ja Phala, Ba Phalaa and Visarga — are context-sensitive, with
+lookahead, lookbehind, position and length predicates, and in two cases *gemination* (copying a
+neighbouring codepoint). A codepoint→codepoint table cannot express them.
+
+The split is therefore by rule kind, not a general rule DSL:
+
+- the **9 simple** substitutions live in `rules/fold.tsv`, tier-tagged and generated;
+- the **4 context-sensitive** rules are hand-written C in `src/core/bn_fold.c`, one function
+  each, each citing the Lucene source it derives from;
+- **all 4 are covered by test vectors generated from the Lucene oracle**, so hand-written does
+  not mean unverified, and Phase 3 reimplements the same four against the same vectors.
+
+Writing a rule DSL to express four rules would be more machinery than the problem deserves, and
+generator complexity is itself a correctness risk.
 
 Phase 3's SQL backend reuses the generated **data and test vectors**, not C code. Generating
 `sql/*_fallback.sql` is deferred until the C semantics are frozen, so two implementations
@@ -259,10 +277,14 @@ pull a Latin token into the Bangla stemmer, and must not enter suffix stripping 
 
 ### 6.5 Stem
 
-Longest-match-first over ~106 suffix rules ported from Lucene, plus a **minimum-stem-length
-guard** Lucene lacks.
+Longest-match-first over **105** suffix rules ported from Lucene, with the
+**minimum-stem-length guard raised from Lucene's 2 to 4** in the conservative profile.
 
-The guard is not hypothetical. Measured on Lucene 9.11.1:
+*An earlier draft said Lucene "lacks" a guard. It does not — every rule requires
+`len > strip + 1`, i.e. at least 2 codepoints remain. Our change is a raise, not an addition.
+Formal rule-selection semantics: `docs/findings/2026-08-15-rule-shape.md`.*
+
+The raise is not hypothetical. Measured on Lucene 9.11.1:
 
 ```
 বাংলা  ->  বাং          Lucene strips লা and destroys the word "Bangla" itself
@@ -374,9 +396,13 @@ available for experimentation.
 
 | Profile | Fold | Guard | Stage order | Purpose |
 |---|---|---|---|---|
-| `conservative` | conservative | on | Postgres convention | Default. Precision-leaning. |
-| `aggressive` | aggressive | on | Postgres convention | Recall-leaning. |
-| `lucene-compat` | aggressive | off | Lucene's | Differential-test oracle only. Not recommended for production. |
+| `conservative` | conservative | **min stem 4** | stopword → stem | Default. Precision-leaning. Keeps বাংলা intact. |
+| `aggressive` | aggressive | min stem 4 | stopword → stem | Recall-leaning. |
+| `lucene-compat` | aggressive | **min stem 2** (Lucene's) | stopword → stem | Differential-test oracle only. Reproduces Lucene exactly, bugs included. Not for production. |
+
+All three share the same stage order, because Lucene's measured order and the Postgres
+convention turned out to be identical (§6.6). The only axes that vary are the fold tier and the
+stem-length guard.
 
 Profile identity is index-visible and versioned so an index's linguistic provenance is
 auditable after the fact.
