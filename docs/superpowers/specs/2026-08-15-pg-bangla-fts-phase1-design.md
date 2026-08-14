@@ -431,6 +431,13 @@ Each must be closed before the implementation it blocks.
 2. **Query normalization point** — before or after tsquery parsing (§7.3)? Blocks task 9.
 3. **Lexeme length policy** — reject, omit, or error at the Postgres limit? Blocks task 9.
 4. **Supported libc/locale matrix** — how narrowly scoped? Resolve from task 3 results.
+5. **Formal token/position contract.** Phase 1 is the reference implementation, so it must
+   define the contract every later backend is measured against: what a token is, how positions
+   are assigned, and what happens to positions around removed stopwords and merged tokens.
+   Lexeme-set equality is *not* sufficient to establish that two backends agree — positions and
+   weights are part of a `tsvector`. Without this contract written down, Phase 3 cannot make a
+   meaningful parity claim and Phase 2 cannot rely on stable token boundaries. Blocks task 9,
+   and blocks any parity claim in the roadmap's later phases.
 
 ## 15. License and attribution
 
