@@ -1,9 +1,15 @@
 # pg_bangla_fts — Phase 1 Design
 
 **Date:** 2026-08-15
-**Status:** Draft, pending review
+**Status:** Revised after measurement
 **Scope:** Phase 1 only (normalization, stemming, stopwords, dictionary). Transliteration
 and the managed-cloud SQL backend are separate phases with their own specs.
+
+> **Revised 2026-08-15 after the parser matrix was actually run.** Three predictions in the
+> original §4.1 were wrong, and the architecture changed as a result: the supported range is now
+> **PG 16+**, pre-parser normalization ("Approach A") and its wrapper functions are **dropped**,
+> `TEXT SEARCH CONFIGURATION bangla` **ships**, and `ts_headline` is **supported**. Evidence and
+> full reasoning: [`docs/findings/2026-08-15-parser-matrix.md`](../../findings/2026-08-15-parser-matrix.md).
 
 ---
 
@@ -16,10 +22,15 @@ lexemes that are wrong in ways that silently destroy recall:
   cannot be configured for it. Inflected forms never match their base form.
 - The same Bangla word has multiple legal Unicode encodings. Without normalization they are
   different lexemes and never match each other.
-- Characters that are word-internal in Bangla are classified as punctuation by the C library,
-  so the default parser splits Bangla words in half.
+- Bangla digits are classified as *letters*, so `১২৩` reaches the stemmer as a word token and
+  suffix-stripping rules corrupt it.
 
-Phase 1 fixes all three for self-hosted PostgreSQL 14–18.
+Phase 1 fixes all three for self-hosted **PostgreSQL 16–18**.
+
+**Why 16 and not 14.** Measured: PG ≤15 splits Bangla words at ZWJ/ZWNJ *before* any dictionary
+sees them, so a dictionary cannot repair them; PG ≥16 does not. Supporting 14/15 would mean
+carrying pre-parser normalization and a parallel wrapper API permanently, to serve PG 14 (EOL
+November 2026) and PG 15 (EOL November 2027). The floor is 16 so the design can stay simple.
 
 ## 2. Non-goals for Phase 1
 
@@ -29,9 +40,12 @@ Explicitly out of scope, each deferred to a later phase with its own spec:
   reverse). Requires a shared phonetic key space; research-grade.
 - **Pure-SQL backend** for managed clouds (RDS, Cloud SQL) that cannot load `.so` files.
   Phase 1 must not foreclose it — see §5.3 — but does not build it.
-- **`ts_headline` on unnormalized source text.** Declared unsupported; see §10.1.
 - **Prefix / autocomplete / typo tolerance.** Workload-specific; no data yet to tune against.
-- **A `TEXT SEARCH CONFIGURATION` named `bangla`.** Deliberately withheld; see §7.2.
+- **PostgreSQL 14 and 15.** See §1. Their tokenization cannot be repaired by a dictionary.
+
+Two items that were non-goals in the original draft are now **in scope**, because the
+measurement removed the obstacles: `ts_headline` (§10) and `TEXT SEARCH CONFIGURATION bangla`
+(§7.2).
 
 ## 3. Decisions and rationale
 
@@ -41,7 +55,8 @@ Explicitly out of scope, each deferred to a later phase with its own spec:
 | Rule source | Port Apache Lucene `org.apache.lucene.analysis.bn` | The only production-tested, permissively-licensed Bangla analysis stack. Runs behind every Elasticsearch/Solr Bangla index. |
 | License | PostgreSQL License; Lucene-derived files vendored Apache-2.0 + NOTICE | Extension-ecosystem norm, PGXN-friendly, legally clean. |
 | Folding | Configurable, conservative default | Without query logs we cannot settle recall-vs-precision empirically. Shipping both defers a decision we cannot yet make honestly. |
-| Tokenization | Approach A (pre-parser normalization + wrapper functions) in v1 | Cheapest correct path, and it is on the critical path for Phase 3 regardless. The custom parser upgrades it later. |
+| Deployment floor | PostgreSQL 16+ | Measured: PG ≤15 splits words at ZWJ/ZWNJ pre-dictionary. Both are near EOL. |
+| Tokenization | **Dictionary-only.** No pre-parser rewriting, no wrappers | Measured: on PG 16+ the dictionary receives intact tokens, so it can normalize them itself. Keeps the stock API, keeps `ts_headline` working. |
 | Quality oracle | Native-speaker review of a hand-authored gold set | Automated tests can only prove faithfulness to Lucene, never linguistic correctness. |
 
 ### 3.1 Why not Snowball
@@ -61,28 +76,43 @@ the cheapest possible implementation path does not exist.
 These were measured, not inferred, and they are load-bearing. Any change to them invalidates
 parts of this design.
 
-### 4.1 Character classification (glibc, C.UTF-8 and en_US.UTF-8 — identical in both)
+### 4.1 Parser behaviour, measured in-database
 
-PostgreSQL's `t_isalpha`/`t_isdigit` bottom out in these classifiers for multibyte encodings.
+Source: `test/matrix/golden/*.txt` — `ts_parse('default', …)` across PG 14–18 × {glibc 2.41,
+musl}, 10 environments. Full analysis in `docs/findings/2026-08-15-parser-matrix.md`.
 
-| Codepoint | `iswalpha` | `iswdigit` | `iswpunct` | Implication |
-|---|---|---|---|---|
-| ZWNJ U+200C | 0 | 0 | 1 | Splits words |
-| ZWJ U+200D | 0 | 0 | 1 | Splits words |
-| **Nukta U+09BC** | 0 | 0 | **1** | **Splits words written in decomposed form** |
-| Bangla digits U+09E6–U+09EF | **1** | 0 | 0 | Become `word` tokens, reach the stemmer |
-| Danda U+0964 | 0 | 0 | 1 | Separator, as desired |
-| Chandrabindu U+0981 | 1 | 0 | 0 | Word-internal, as desired |
-| Bangla letters (U+0995, U+09DC) | 1 | 0 | 0 | Word-internal, as desired |
+| Behaviour | PG 14–15 | PG 16–18 | libc effect |
+|---|---|---|---|
+| ZWJ / ZWNJ inside a word | **splits** (3 tokens) | **intact** (1 token) | none |
+| Decomposed nukta (ব + ড + ◌়) | intact | intact | none |
+| Bangla digits ০–৯ | `word` token | `word` token | none |
+| Danda ।  | separator | separator | none |
+| `café` | `word`, not `asciiword` | same | none |
+| Two nukta encodings equal as lexemes? | **no** | **no** | none |
 
-Two consequences drive the design:
+Three consequences drive the design:
 
-1. **Bangla digits are classified as letters, not digits.** `১২৩` becomes a `word` token and
-   is fed to the Bangla stemmer, where suffix rules will corrupt it. Digits must be folded
-   before parsing, and the stemmer must refuse to strip suffixes from digit strings.
-2. **The nukta splits words.** A word in decomposed form — ব + ড + ◌় for বড় — is torn apart
-   by the parser. This is the strongest argument for pre-parser normalization: it is a
-   *tokenization* failure, not merely a matching failure.
+1. **The version floor is 16.** On PG ≤15 the parser destroys ZWJ/ZWNJ words before any
+   dictionary sees them. On PG ≥16 the dictionary receives intact tokens and can normalize
+   them itself — which is what makes the dictionary-only architecture possible at all.
+2. **Bangla digits are classified as letters.** `১২৩` becomes a `word` token and reaches the
+   Bangla stemmer, where suffix rules would corrupt it. The dictionary must fold Bangla digits
+   and refuse to stem digit-only tokens.
+3. **Normalization is still required.** Both nukta encodings tokenize cleanly but are 9 and 6
+   bytes respectively, so they are different lexemes and never match. This is a *recall*
+   problem, not a tokenization one.
+
+**Correction, kept visible.** The original draft of this section predicted from host `iswalpha`
+/`iswpunct` values that ZWJ, ZWNJ *and* the decomposed nukta all split words, and called the
+nukta case "the strongest argument for pre-parser normalization." The nukta claim was wrong on
+every version; the ZWJ/ZWNJ claim held only for PG ≤15. `wparser_def.c` does not decide word
+boundaries from `iswpunct`. **A standalone `isw*` probe is not a substitute for `ts_parse` in a
+real database** — that is the durable lesson, and it is why the matrix harness is a permanent
+CI job rather than a one-off.
+
+The original draft also treated libc variation as the major portability risk. It measured as
+exactly zero: glibc and musl are byte-identical on every major. The real variation was across
+PostgreSQL majors, which nobody predicted.
 
 ### 4.2 Unicode normalization of nukta forms (Python unicodedata 16.0.0)
 
@@ -94,10 +124,15 @@ NFC(U+09A1 U+09BC)   → U+09A1 U+09BC     equal — NFC DOES unify them
 U+09DC, U+09DD and U+09DF carry canonical decompositions and sit on Unicode's composition
 exclusion list, so NFC unifies the two spellings **by decomposing**, not by composing.
 
-This matters because **NFC produces exactly the form that breaks tokenization** (§4.1).
-"Just apply NFC" would make things worse. We compose base+nukta into precomposed form
-instead — which is also what Lucene's `IndicNormalizer` does, verified from source, and which
-is why Lucene's Bengali rule tables are keyed on precomposed codepoints.
+We compose base+nukta into precomposed form rather than applying NFC — but the reason is
+**purely Lucene rule-table compatibility**, not tokenization. Lucene's `IndicNormalizer`
+composes (verified from source), so Lucene's Bengali rules are keyed on precomposed codepoints;
+feeding them NFC's decomposed output would simply miss.
+
+*The original draft justified this differently, claiming NFC "produces exactly the form that
+breaks tokenization." That was downstream of the wrong §4.1 prediction — measured, the
+decomposed form tokenizes perfectly well (§4.1). NFC would be a correct unification for
+matching; it is only wrong as an input to Lucene-derived rules.*
 
 This step is **not** Unicode canonicalization and must not be described as such. It is a
 deliberate, allowlisted, non-NFC rewrite. The allowlist is exactly the three pairs above.
@@ -134,7 +169,7 @@ src/core/            pure C — no Postgres headers, no palloc, no ereport
   bn_cli.c           standalone binary: stdin → lexemes
 src/pg/              the only place server headers appear
   bn_dict.c          dictionary template init + lexize
-  bn_funcs.c         SQL-callable functions and wrappers
+  bn_funcs.c         SQL-callable introspection functions (§7.1)
   bn_parser.c        custom parser — Phase 1b, gated on the spike
 vendor/lucene/       unmodified Apache-2.0 originals, for NOTICE and diffing
 rules/               single source of truth (validated declarative schema, §5.3)
@@ -210,8 +245,8 @@ when any Latin letter co-occurs with a Bangla letter.
 
 Chain: `word → bangla_stem, english_stem, simple`
 
-This chain lives in a configuration named **`bangla_normalized`** (§7.2), which the wrapper
-functions use internally.
+This chain lives in the `bangla` configuration (§7.2) and is reached directly via
+`to_tsvector('bangla', …)`.
 
 This routes `café` (Latin letters, non-ASCII) to `english_stem` rather than the Bangla
 stemmer, and leaves mixed-script identifiers like `PostgreSQLবাংলা` intact via `simple`.
@@ -244,14 +279,29 @@ differential oracle and the generated goldens.
 
 ### 7.1 Functions
 
+**The primary API is stock PostgreSQL.** Nothing in this extension needs to be wrapped:
+
+```sql
+to_tsvector('bangla', body)              -- indexing
+plainto_tsquery('bangla', q)             -- and every other stock query constructor
+websearch_to_tsquery('bangla', q)
+ts_headline('bangla', body, query)       -- works: source text is never rewritten
+```
+
+The extension additionally exposes these, for introspection and testing rather than as the
+path users are expected to take:
+
 ```sql
 bangla_normalize(text, profile text DEFAULT 'conservative') → text
 bangla_stem_word(text, profile text DEFAULT 'conservative') → text
-bangla_tsvector(text, profile text DEFAULT 'conservative') → tsvector
-bangla_tsquery(text, profile text DEFAULT 'conservative') → tsquery
-bangla_plainto_tsquery(...)  bangla_phraseto_tsquery(...)  bangla_websearch_tsquery(...)
 bangla_rules_version() → text
 ```
+
+*The original draft specified a `bangla_tsvector` / `bangla_tsquery` /
+`bangla_plainto_tsquery` / `bangla_phraseto_tsquery` / `bangla_websearch_tsquery` wrapper
+family. **Dropped.** They existed only to apply pre-parser normalization, which the measurement
+showed is unnecessary on PG 16+. Every one of them would have been a way for a user to hold the
+extension wrong.*
 
 Every function declares `IMMUTABLE` and `PARALLEL SAFE` explicitly, is schema-qualified
 internally, and declares `STRICT` where it takes arguments (`bangla_rules_version()` takes
@@ -266,28 +316,30 @@ accepted values; unknown values raise.
 ```sql
 TEXT SEARCH TEMPLATE      bangla_stem_template
 TEXT SEARCH DICTIONARY    bangla_stem (profile, fold, min_stem_len, stopwords)
-TEXT SEARCH CONFIGURATION bangla_normalized   -- internal to the wrappers; see below
+TEXT SEARCH CONFIGURATION bangla        -- the real thing, usable directly
 ```
 
-**No `TEXT SEARCH CONFIGURATION bangla` in Phase 1.** Under Approach A,
-`to_tsvector('bangla', …)` would bypass pre-parser normalization and silently produce
-differently-indexed data than `bangla_tsvector(…)`. Shipping an object that looks like the
-idiomatic API but is subtly wrong is a trap that documentation reliably loses. The name is
-reserved for the parser-backed version, where it will be correct.
+**`TEXT SEARCH CONFIGURATION bangla` ships in Phase 1** and is the intended entry point.
+`to_tsvector('bangla', …)` is correct, so there is exactly one API and no way to hold it wrong.
 
-A configuration object is still required, since the wrappers must pass *some* `regconfig` to
-`to_tsvector`. It is named `bangla_normalized` — deliberately not a name anyone reaches for by
-reflex — and documented as valid **only** on text that has already been through
-`bangla_normalize()`. Wrappers accept an optional `regconfig` argument rather than hard-coding
-a name lookup, so the binding is explicit and schema-safe.
+*The original draft withheld this name, on the grounds that under Approach A
+`to_tsvector('bangla', …)` would silently bypass pre-parser normalization and produce
+differently-indexed data — a trap documentation reliably loses. That trap existed only because
+of pre-parser rewriting. With the dictionary doing the work, the idiomatic API is simply
+correct, and the awkward `bangla_normalized` placeholder configuration is dropped with it.*
 
-### 7.3 Query path
+### 7.3 Query path — resolved by the architecture change
 
-**Open, must be resolved before implementation.** `bangla_tsquery` must define whether
-normalization runs before or after Postgres parses query syntax. Normalizing raw query text
-risks mangling operators (`&`, `|`, `!`, quotes, `:*` prefixes, weights); normalizing after
-parsing requires structured traversal of the tsquery tree. The latter is more likely correct.
-Whichever is chosen, document and query paths must be provably symmetric.
+Index/query symmetry is now **structural rather than something we must engineer**. PostgreSQL
+runs the same configuration, and therefore the same dictionary chain, over query text as over
+document text. `to_tsvector('bangla', body)` and `plainto_tsquery('bangla', q)` cannot diverge,
+because they execute identical `lexize` calls.
+
+*This closes original open question 2. The question — whether to normalize raw query text
+(risking mangled `&`, `|`, `!`, quotes, `:*` prefixes and weights) or to traverse the parsed
+tsquery tree — only existed because Approach A applied normalization outside the configuration.
+Operators are never at risk now: query syntax is parsed by PostgreSQL before any lexeme reaches
+our dictionary.*
 
 ### 7.4 Error handling
 
@@ -324,26 +376,38 @@ extension, and is documented prominently rather than papered over.
 
 ## 10. Declared limitations
 
-### 10.1 `ts_headline` on unnormalized source text — unsupported in v1
+### 10.1 `ts_headline` — supported
 
-Normalization changes byte offsets (nukta composition maps two codepoints to one, ZWNJ
-deletion shortens text) and `tsvector` does not retain source spans. Offset-preserving
-normalization is not viable: equal-length substitution is impossible for these
-transformations, and padding with invisible characters would feed artifacts back into parsing.
+`ts_headline('bangla', body, query)` works normally. Source text is never rewritten, so byte
+offsets into the original document stay valid and PostgreSQL's own headline generator does the
+work.
 
-v1 declares this **unsupported**, not approximate. Restoring it requires either a custom
-parser that deliberately preserves or reconstructs original offsets, or storing the normalized
-document and highlighting that. Offset fidelity is therefore an explicit acceptance criterion
-for the parser spike, not an assumed side-effect of it.
+*The original draft declared this **unsupported in v1**, because Approach A normalized a copy
+of the document before parsing, destroying offsets that `tsvector` does not retain. With
+normalization inside `lexize`, the problem does not arise. Withdrawn.*
 
-### 10.2 Locale and libc sensitivity
+Still worth verifying rather than assuming: headline generation runs the dictionary over
+candidate fragments, so `pg_regress` must cover highlighting of a word whose indexed lexeme
+differs from its source spelling — a decomposed-nukta document matched by a precomposed query
+is the sharpest case.
 
-Phase 1 relies on the default parser, whose character classification follows the database's
-`LC_CTYPE` and libc. Pre-parser normalization materially shrinks the exposed surface — it
-removes precisely the fragile characters (ZWNJ, ZWJ, decomposed nukta) — but does not
-eliminate it. v1 documents a supported libc/locale matrix. A true determinism guarantee
-requires the custom parser; this raises the parser from an improvement to a requirement for
-that guarantee.
+### 10.2 Locale and libc sensitivity — measured as negligible
+
+glibc 2.41 and musl produce byte-identical tokenization on every supported major (§4.1). The
+libc dimension, which an earlier review argued was the program's main portability risk, is not
+one.
+
+The real variation is across **PostgreSQL majors**, and the version floor of 16 is what
+contains it. The matrix harness stays in CI so that a future major changing classification
+again fails loudly instead of silently altering everyone's indexes.
+
+*The original draft claimed Phase 1 inherited significant locale/libc sensitivity that only a
+custom parser could close. Measured, that is not the case.*
+
+**Residual, honestly stated:** only `en_US.utf8` was exercised, because every official image
+initdb's with it. `C`, `C.UTF-8` and ICU-provider databases are untested. Given zero variation
+across two libcs and five majors on the characters that matter, the residual risk is low but
+not zero, and extending the matrix is cheap when it matters.
 
 ## 11. Test strategy
 
@@ -387,14 +451,16 @@ that guarantee.
 6. **SQL-layer fuzzing**, distinct from core fuzzing: TOASTed values, very large inputs,
    repeated calls across memory contexts, parallel query, prepared plans, error cleanup.
 
-7. **Compile-time API compatibility** across PG 14–18. Extension APIs are not ABI-stable
+7. **Compile-time API compatibility** across PG 16–18. Extension APIs are not ABI-stable
    across majors, so a runtime regression matrix is not sufficient.
 
 ## 12. Build and packaging
 
 PGXS `Makefile`; `META.json` for PGXN; `pg_bangla_fts.control`; upgrade scripts
 (`--1.0--1.1.sql`) disciplined from the first release. Generated headers committed and shipped.
-CI matrix: PG 14–18 × {gcc, clang} × {glibc, musl}, with one sanitizer build.
+CI build/test matrix: PG **16–18** × {gcc, clang} × {glibc, musl}, with one sanitizer build.
+The *parser probe* matrix separately keeps covering PG 14–18 — 14 and 15 are the evidence for
+the version floor, and keeping them measured keeps that decision falsifiable.
 
 Licensing provenance is carried into generated headers — a table generated from Apache-licensed
 source remains derived material and needs correct notices.
@@ -403,34 +469,52 @@ source remains derived material and needs correct notices.
 
 Ordered so that anything capable of invalidating later work happens first.
 
-| # | Task | Invalidates if wrong |
-|---|---|---|
-| 1 | Provision PG 14–18 build/test environments (server headers and PGXS are absent today) | everything |
-| 2 | Pin Lucene version, stage order, normalization tables, stopword behaviour, analyzer construction | core, generator, all goldens |
-| 3 | Run the in-database parser × locale × libc matrix | the whole Approach-A premise |
-| 4 | Minimal feasibility spike: wrapper positions, query symmetry, `ts_headline`, custom-parser viability | architecture |
-| 5 | Freeze profile semantics and the rules schema, including formal rule-selection semantics | generator and validator |
-| 6 | `tools/genrules.py` + validator | core |
-| 7 | `src/core/` + `bn_cli` | — |
-| 8 | Core tests: differential, property, native-reviewed gold set | quality gate before any Postgres code |
-| 9 | `src/pg/` dictionary + wrappers + `pg_regress` + end-to-end metamorphic tests | — |
-| 10 | Packaging, upgrade and reindex documentation | — |
+| # | Task | Status | Invalidates if wrong |
+|---|---|---|---|
+| 1 | Containerised PG test environments (Docker; no host install, no `sudo`) | **done** | everything |
+| 2 | Run the in-database parser × major × libc matrix | **done** — see §4.1 | the whole architecture |
+| 3 | Pin Lucene version, stage order, normalization tables, stopword behaviour, analyzer construction | next | core, generator, all goldens |
+| 4 | Freeze profile semantics and the rules schema, including formal rule-selection semantics | | generator and validator |
+| 5 | `tools/genrules.py` + validator | | core |
+| 6 | `src/core/` + `bn_cli` | | — |
+| 7 | Core tests: differential, property, native-reviewed gold set | | quality gate before any Postgres code |
+| 8 | `src/pg/` dictionary + `bangla` configuration + `pg_regress` + end-to-end metamorphic tests | | — |
+| 9 | Packaging, upgrade and reindex documentation | | — |
 
-Task 3 is not a half-day exercise if the target servers and locales are not already
-provisioned; budget accordingly.
+Task 2 ran before any code was written, and it was worth it: it invalidated three predictions,
+moved the version floor, and deleted an entire wrapper API from the design. The original
+sequence had the feasibility spike at position 4, *after* the Postgres integration — that
+ordering would have built the wrong architecture first.
 
-The custom parser (Phase 1b) proceeds only if task 4 shows it can satisfy: correct positions,
-phrase queries, `ts_headline` offset fidelity, PG 14–18 compatibility, and memory-context
-correctness. "The tokens look right" is not sufficient evidence.
+The former "minimal feasibility spike" task is gone. Its questions were either answered by the
+matrix (Approach A premise, `ts_headline`, query symmetry) or belong to Phase 1b's own gate
+(custom-parser viability), which is no longer on Phase 1's critical path.
+
+The custom parser (Phase 1b) proceeds only if its own spike shows it can satisfy: correct
+positions, phrase queries, `ts_headline` offset fidelity, PG 16–18 compatibility, and
+memory-context correctness. "The tokens look right" is not sufficient evidence.
 
 ## 14. Open questions
 
-Each must be closed before the implementation it blocks.
+| # | Question | Status |
+|---|---|---|
+| 1 | Lucene stage order — stopwords before or after stemming? | **open** — blocks task 6, resolve in task 3 |
+| 2 | Query normalization point — before or after tsquery parsing? | **closed** by architecture (§7.3) |
+| 3 | Lexeme length policy — reject, omit, or truncate at the limit? | **open** — blocks task 8 |
+| 4 | Supported libc/locale matrix — how narrowly scoped? | **closed** by measurement (§4.1, §10.2) |
+| 5 | Formal token/position contract | **open** — blocks task 8 and all later parity claims |
 
-1. **Lucene stage order** — stopwords before or after stemming? Blocks task 7. Resolve in task 2.
-2. **Query normalization point** — before or after tsquery parsing (§7.3)? Blocks task 9.
-3. **Lexeme length policy** — reject, omit, or error at the Postgres limit? Blocks task 9.
-4. **Supported libc/locale matrix** — how narrowly scoped? Resolve from task 3 results.
+Detail on the two that changed:
+
+**#2 closed.** Postgres runs the same configuration over query text as document text, so
+symmetry is structural. The question only existed because Approach A normalized outside the
+configuration.
+
+**#4 closed.** libc is irrelevant; PostgreSQL major version is what varies, and the floor of 16
+contains it. Residual: only `en_US.utf8` exercised (§10.2).
+
+Detail on #5, unchanged:
+
 5. **Formal token/position contract.** Phase 1 is the reference implementation, so it must
    define the contract every later backend is measured against: what a token is, how positions
    are assigned, and what happens to positions around removed stopwords and merged tokens.

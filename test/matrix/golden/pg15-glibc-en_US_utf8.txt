@@ -1,0 +1,33 @@
+META|image|postgres:15
+META|libc|glibc
+META|libc_version|ldd (Debian GLIBC 2.41-12+deb13u3) 2.41
+META|server_version|15.18 (Debian 15.18-1.pgdg13+1)
+META|server_encoding|UTF8
+META|datcollate|en_US.utf8
+META|datctype|en_US.utf8
+
+META|datlocprovider|c
+TOK|bn_decimal|1|word|১২|6
+TOK|bn_decimal|2|blank|.|1
+TOK|bn_decimal|3|word|৫|3
+TOK|bn_digit_word|1|word|২০২৪সাল|21
+TOK|bn_digits|1|word|১২৩|9
+TOK|chandrabindu|1|word|চাঁদ|12
+TOK|danda|1|word|আমি|9
+TOK|danda|2|blank|।|3
+TOK|danda|3|word|তুমি|12
+TOK|latin_accent|1|word|café|5
+TOK|mixed_latin_bn|1|word|PGবাংলা|17
+TOK|nukta_decomp|1|word|বড়|9
+TOK|nukta_precomp|1|word|বড়|6
+TOK|plain_bangla|1|word|আমার|12
+TOK|two_words|1|word|আমার|12
+TOK|two_words|2|blank| |1
+TOK|two_words|3|word|বাংলা|15
+TOK|zwj_rya|1|word|র|3
+TOK|zwj_rya|2|blank|‍্|6
+TOK|zwj_rya|3|word|যাব|9
+TOK|zwnj_pair|1|word|ক|3
+TOK|zwnj_pair|2|blank|‌|3
+TOK|zwnj_pair|3|word|খ|3
+EQ|nukta_encodings_equal|false

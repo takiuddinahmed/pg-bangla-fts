@@ -26,7 +26,7 @@ phase ends at something shippable.
 | 0 | Normalizer | Unicode + orthographic canonicalization | Medium, well-defined |
 | 1 | Stemmer + stopwords | Bangla inflectional morphology | Medium |
 | 2 | Dictionary + configuration | Wires 0+1 into `tsvector` | Easy once 0+1 exist |
-| 3 | Bangla-aware parser | Fixes what the default parser gets wrong | Medium-hard |
+| 3 | Bangla-aware parser | Bangla numerals; insulation from classification changes | Medium-hard |
 | 4 | Phonetic / transliteration | Banglish ↔ Bangla, both directions | **Research-grade** |
 | 5 | Pure-SQL backend | Same rules, no `.so`, for restricted installs | Medium-hard |
 
@@ -39,8 +39,8 @@ linguistic layers so it cannot destabilise the parts that must be dependable. La
 
 | Phase | Layers | Delivers | Gate to start |
 |---|---|---|---|
-| **1** | 0, 1, 2 | Working Bangla FTS behind wrapper functions, self-hosted PG 14–18 | — |
-| **1b** | 3 | Custom parser; `to_tsvector('bangla', …)` becomes correct; determinism guarantee | Phase 1 spike passes its acceptance criteria |
+| **1** | 0, 1, 2 | Working Bangla FTS via stock `to_tsvector('bangla', …)`, self-hosted **PG 16–18** | — |
+| **1b** | 3 | *(demoted)* Parser-level Bangla numerals; insulation from future classification changes | Evidence that it is worth the cost — no longer a correctness prerequisite |
 | **E** | — | Evaluation infrastructure: gold datasets, annotation protocol, IR metrics harness | Phase 1 shipped |
 | **2** | 4 | Banglish ↔ Bangla retrieval | **Phase E complete** — see §6.1 |
 | **3** | 5 | Runs where native extensions cannot be installed | Declared parity level frozen — see §7.3 |
@@ -57,23 +57,36 @@ production A/B tuning legitimately stays in Phase 4.
 
 Fully specified in the [Phase 1 design](./2026-08-15-pg-bangla-fts-phase1-design.md).
 
-**Delivers.** `bangla_normalize`, `bangla_stem_word`, `bangla_tsvector`, `bangla_tsquery` and
-query-constructor variants; a configurable `bangla_stem` dictionary; the internal
-`bangla_normalized` configuration; mixed Bangla+English routing via dictionary fallthrough.
+**Supported range: PostgreSQL 16+** (not 14–18). Measured: PG ≤15 splits Bangla words at
+ZWJ/ZWNJ before any dictionary can see them, so a dictionary cannot repair it; PG ≥16 does not.
+Supporting 14/15 would mean carrying pre-parser normalization permanently for two majors at
+EOL in Nov 2026 and Nov 2027. See `docs/findings/2026-08-15-parser-matrix.md`.
 
-**Deliberately does not ship** a `TEXT SEARCH CONFIGURATION bangla`, because under Approach A
-`to_tsvector('bangla', …)` would silently bypass pre-parser normalization.
+**Delivers.** `TEXT SEARCH CONFIGURATION bangla`, usable directly via stock
+`to_tsvector('bangla', …)`, `plainto_tsquery`, `websearch_to_tsquery` and `ts_headline`; a
+configurable `bangla_stem` dictionary; mixed Bangla+English routing via dictionary fallthrough;
+plus `bangla_normalize` / `bangla_stem_word` / `bangla_rules_version` for introspection.
 
-**Limitations carried forward.** `ts_headline` on unnormalized source text is unsupported; the
-default parser's locale/libc sensitivity is documented rather than closed. Both are resolved by
-Phase 1b, not by anything within Phase 1.
+**No limitations carried forward.** The three the original draft listed — `ts_headline`
+unsupported, the `to_tsvector('bangla', …)` trap, and locale/libc sensitivity — were all
+consequences of pre-parser normalization or of predictions that measured false. All withdrawn.
 
 ---
 
 ## 4. Phase 1b — Bangla-aware parser
 
-**Goal.** Make Bangla tokenization correct *and deterministic*, so the idiomatic
-`to_tsvector('bangla', …)` API becomes safe to ship.
+**Status: demoted.** The original justification — that the parser splits Bangla words and only
+a custom parser could fix it — measured false on PG 16+. `to_tsvector('bangla', …)` is already
+correct and ships in Phase 1, and `ts_headline` already works.
+
+**Remaining goal.** Two narrower wins: handling Bangla digits at the *parser* level rather than
+defensively inside the dictionary (`১২৩` currently arrives as a `word` token, and `১২.৫` parses
+as `word|blank|word`), and insulating the extension from any future PostgreSQL major changing
+character classification again — as 15→16 already did once.
+
+This is now a genuine enhancement competing on merit with Phases 2 and 3, not a correctness
+prerequisite. Given its cost and risk profile below, it should probably lose that competition
+until there is evidence Bangla-numeral search actually matters to users.
 
 **Approach (spike-gated).** A *wrapping* parser that internally calls the built-in
 `prsd_start` / `prsd_nexttoken` / `prsd_end` via `OidFunctionCall` — real `pg_proc` entries
@@ -396,6 +409,13 @@ are not reintroduced.
 
 | Claim | Why it was wrong |
 |---|---|
+| The decomposed nukta splits Bangla words | **Measured false on every version and libc.** It was inferred from glibc `iswpunct(U+09BC)==1`; `wparser_def.c` does not decide word boundaries that way. This had been called "the strongest argument for pre-parser normalization." |
+| ZWJ/ZWNJ split words (stated unconditionally) | True on PG ≤15 only. **False on PG ≥16** — PostgreSQL changed classification between those majors. |
+| libc variation is the main portability risk | **Measured as zero.** glibc 2.41 and musl are byte-identical on all five majors. The real variation was across PostgreSQL majors, which nobody predicted. |
+| Approach A (pre-parser normalization + wrapper functions) is needed | Unnecessary on PG 16+: the dictionary receives intact tokens. Dropped, along with the whole wrapper API. |
+| `ts_headline` must be unsupported in v1 | Only true under Approach A, which rewrote source text and destroyed offsets. Withdrawn — it works. |
+| Shipping `TEXT SEARCH CONFIGURATION bangla` would be a trap | The trap was pre-parser rewriting. With a dictionary-only design the idiomatic API is simply correct, so it ships. |
+| NFC "would make tokenization worse" | Measured: NFC's decomposed output tokenizes fine. Composition is still right, but only for Lucene rule-table compatibility. |
 | Shared phonetic keys are "robust by construction" | Two independently-designed encoders do not share a key space without a specified canonical phoneme inventory. Phase 2 is now research-gated. |
 | `setweight(exact,'A') \|\| setweight(phonetic,'D')` makes exact outrank phonetic | `ts_rank` weights are contributions, not tiers; and `\|\|` shifts positions, destroying phrase semantics and `ts_rank_cd`. Replaced by separate columns and explicit rank combination. |
 | Managed clouds block *any* `tsearch_data` file use | Too strong. Customers cannot upload *new* files; provider-installed files remain usable. Reframed by capability. |
@@ -420,6 +440,9 @@ are not reintroduced.
 | 2026-08-15 | Insert Phase E before Phase 2 | Architecture choices that depend on retrieval quality need a benchmark to choose against |
 | 2026-08-15 | Phase 2 uses separate exact/phonetic channels, not a concatenated vector | Concatenation displaces positions and cannot guarantee precedence |
 | 2026-08-15 | Taki reviews Bangla linguistic correctness personally | Removes the main credibility gap; single-annotator limitation documented in §5 |
+| 2026-08-15 | **Version floor raised to PostgreSQL 16** | Measured: PG ≤15 splits words at ZWJ/ZWNJ pre-dictionary. Both 14 and 15 are near EOL; supporting them would mean permanent architectural complexity for a shrinking audience |
+| 2026-08-15 | **Approach A dropped; dictionary-only design** | Measured: on PG 16+ the dictionary receives intact tokens. Removes the wrapper API, the config trap, and the `ts_headline` limitation in one move |
+| 2026-08-15 | Keep probing PG 14/15 in the matrix despite not supporting them | They are the evidence for the version floor; keeping them measured keeps the decision falsifiable rather than folklore |
 
 ## 13. Rejected alternatives
 
