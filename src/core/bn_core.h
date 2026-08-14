@@ -164,8 +164,9 @@ typedef enum {
  * Returns false when any Latin letter co-occurs with a Bangla letter, so mixed
  * identifiers fall through to `simple` intact rather than being mangled.
  *
- * "Has a Bangla codepoint" is deliberately NOT the predicate: a digit-only
- * token must not pull a Latin token into the Bangla stemmer. */
+ * A digit-only token IS claimed, so that the ASCII fold reaches the index --
+ * declining it would compute the fold and discard it, leaving ১২৩ and 123 as
+ * unrelated lexemes. Stemming is skipped instead, via bn_has_bangla_letter. */
 bool bn_claims_token(const uint32_t *cp, size_t len);
 
 /* True if the token contains at least one Bangla LETTER (not merely a Bangla

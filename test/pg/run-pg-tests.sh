@@ -30,11 +30,12 @@ rc=0
 for M in "${MAJORS[@]}"; do
   echo "=============== PostgreSQL $M ==============="
   img="pg-bangla-fts-build:$M"
+  mkdir -p "$ROOT/test/results/pg$M"
   docker build --network host --quiet --build-arg "PGMAJOR=$M" -t "$img" "$HERE" >/dev/null
 
   docker run --rm -i \
       -v "$ROOT:/src:ro" \
-      -v "$ROOT/test/results:/out" \
+      -v "$ROOT/test/results/pg$M:/out" \
       "$img" bash -euo pipefail -s <<'INNER' || rc=1
 cp -a /src /build
 cd /build

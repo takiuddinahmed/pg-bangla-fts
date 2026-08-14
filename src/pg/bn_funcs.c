@@ -85,9 +85,11 @@ bangla_normalize(PG_FUNCTION_ARGS)
     PG_RETURN_TEXT_P(cstring_to_text_with_len(out, (int) nb));
 }
 
-/* The full pipeline for a single token, including stemming. Returns NULL for a
- * stopword and for a token this dictionary does not claim, so the three
- * outcomes are distinguishable from SQL. */
+/* The full pipeline for a single token, including stemming.
+ *
+ * Returns NULL for BOTH a stopword and an unclaimed token -- those two are
+ * distinguishable from a lexeme, but NOT from each other. Use ts_lexize or
+ * ts_debug when the distinction matters. */
 Datum
 bangla_stem_word(PG_FUNCTION_ARGS)
 {
@@ -116,6 +118,10 @@ bangla_stem_word(PG_FUNCTION_ARGS)
     r = bn_lexize_utf8(s, (size_t) len, out, (size_t) len * 4 + 4, &nb, p,
                        stops, prot);
 
+    if (r == BN_ERR_BAD_UTF8 || r == BN_ERR_OUTPUT)
+        ereport(ERROR,
+                (errcode(ERRCODE_INTERNAL_ERROR),
+                 errmsg("pg_bangla_fts: internal invariant failure (%d)", (int) r)));
     if (r != BN_LEXEME)
         PG_RETURN_NULL();
     PG_RETURN_TEXT_P(cstring_to_text_with_len(out, (int) nb));

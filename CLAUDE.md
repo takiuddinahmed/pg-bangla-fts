@@ -8,11 +8,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 native `tsvector`. PostgreSQL has no Bangla support: Snowball ships no Bengali stemmer, and the
 same Bangla word has multiple legal Unicode encodings that never match each other.
 
-**Current state: core implemented, no Postgres layer yet.** `make` builds `bn_cli`; there is no
-`.control`, no install SQL and no `pg_regress` suite. What
+**Current state: Phase 1 complete.** `make` builds the core and `bn_cli` with no server
+present; `Makefile.pgxs` builds the extension. What
 exists is the measurement infrastructure, the differential oracle, vendored upstream rules, the
-rule pipeline with its generated C tables, and the specs. Phase 1 tasks 1–6 of 9 are done; task 7
-(core tests: differential, property/fuzz, native-reviewed gold set) is next.
+rule pipeline with its generated C tables, and the specs. Phase 1 tasks 1-9 are complete. The extension builds, installs and passes 21
+regression tests (7 suites x PG 16/17/18). The one thing outstanding is
+native-speaker sign-off on the gold set.
 
 ## Commands
 
@@ -35,6 +36,7 @@ python3 tools/genrules.py extract     # re-derive rules/ from vendor/lucene/ (ra
 python3 tools/genrules.py all         # extract + validate + generate + check
 
 # harnesses
+./test/pg/run-pg-tests.sh                   # build + pg_regress on PG 16, 17, 18
 ./test/matrix/run-matrix.sh                 # parser behaviour, PG 14-18 x glibc/musl
 ./test/matrix/run-matrix.sh postgres:18     # one environment (much faster)
 ./test/lucene/run-lucene.sh                 # regenerate the Lucene differential oracle

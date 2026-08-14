@@ -97,20 +97,47 @@ bangla_dict_lexize(PG_FUNCTION_ARGS)
     char *in = (char *) PG_GETARG_POINTER(1);
     int32 len = PG_GETARG_INT32(2);
     TSLexeme *res;
+    uint32 *cp_in, *cp_out;
     char *buf;
-    size_t outlen = 0;
+    size_t n, outlen = 0;
     bn_result r;
 
     if (len <= 0)
         PG_RETURN_POINTER(NULL);
 
-    /* Worst case 4 bytes per codepoint, and codepoints never grow (core
-     * invariant), so this cannot be too small even when gemination copies a
-     * 4-byte codepoint over a 3-byte one. */
-    buf = palloc((size_t) len * 4 + 4);
+    /* Decode into palloc'd buffers and call the CODEPOINT entry point directly,
+     * rather than bn_lexize_utf8. The UTF-8 convenience wrapper uses fixed
+     * 512-element stack arrays and rejects anything longer, which would mean a
+     * long but perfectly valid Bangla token silently stopped being normalized
+     * and stemmed. Here there is no length limit beyond palloc's. */
+    cp_in = palloc(sizeof(uint32) * (size_t) len);
+    cp_out = palloc(sizeof(uint32) * (size_t) len);
 
-    r = bn_lexize_utf8(in, (size_t) len, buf, (size_t) len * 4 + 4, &outlen,
-                       d->profile, &d->stops, &d->prot);
+    n = bn_utf8_decode(in, (size_t) len, cp_in, (size_t) len);
+    if (n == (size_t) -1)
+        /* PostgreSQL validates UTF-8 on input, so reaching this means an
+         * internal boundary bug, not hostile content. Raising exposes the
+         * defect instead of disguising it as an unknown word. */
+        ereport(ERROR,
+                (errcode(ERRCODE_INTERNAL_ERROR),
+                 errmsg("pg_bangla_fts: parser produced invalid UTF-8")));
+
+    r = bn_lexize(cp_in, n, cp_out, &outlen, d->profile, &d->stops, &d->prot);
+
+    buf = NULL;
+    if (r == BN_LEXEME) {
+        size_t cap = (size_t) len * 4 + 4;
+        size_t nb;
+
+        buf = palloc(cap);
+        nb = bn_utf8_encode(cp_out, outlen, buf, cap);
+        if (nb == (size_t) -1)
+            ereport(ERROR,
+                    (errcode(ERRCODE_INTERNAL_ERROR),
+                     errmsg("pg_bangla_fts: lexeme encoding overflowed"),
+                     errdetail("This indicates a broken core sizing invariant.")));
+        outlen = nb;
+    }
 
     switch (r) {
         case BN_LEXEME:
@@ -132,15 +159,16 @@ bangla_dict_lexize(PG_FUNCTION_ARGS)
             /* Not Bangla. Decline so english_stem/simple can have it. */
             PG_RETURN_POINTER(NULL);
 
-        case BN_ERR_BAD_UTF8:
-        case BN_ERR_TOO_LONG:
-        case BN_ERR_OUTPUT:
         default:
-            /* Operational failure, kept distinct from "not Bangla" in the core
-             * precisely so this decision is explicit. We decline rather than
-             * raise: a malformed or pathological token must never be able to
-             * abort a six-hour index build. Declining lets `simple` index the
-             * token verbatim, so nothing is silently lost from the index. */
-            PG_RETURN_POINTER(NULL);
+            /* Every remaining result is an INVARIANT VIOLATION, not ordinary
+             * content: the codepoint entry point has no length limit, and
+             * PostgreSQL has already validated the encoding. Declining here
+             * would disguise a core defect as an unrecognized word and let it
+             * ship. Raise instead -- and note this cannot be triggered by
+             * document content, only by a bug. */
+            ereport(ERROR,
+                    (errcode(ERRCODE_INTERNAL_ERROR),
+                     errmsg("pg_bangla_fts: unexpected lexize result %d", (int) r)));
+            PG_RETURN_POINTER(NULL);   /* unreachable; silences the compiler */
     }
 }

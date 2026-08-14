@@ -1,0 +1,31 @@
+{
+   "name": "pg_bangla_fts",
+   "abstract": "Bangla (Bengali) full-text search for PostgreSQL",
+   "description": "Adds Bangla support to PostgreSQL's native full-text search: Unicode and orthographic normalization, a stemmer and stopword list derived from Apache Lucene, and a `bangla` text search configuration usable directly with to_tsvector, plainto_tsquery and ts_headline. PostgreSQL has no Bengali stemmer in Snowball, and the same Bangla word has multiple legal Unicode encodings that otherwise never match each other.",
+   "version": "1.0.0",
+   "maintainer": [ "Takiuddin Ahmed <takiuddinahmed@gmail.com>" ],
+   "license": "postgresql",
+   "provides": {
+      "pg_bangla_fts": {
+         "abstract": "Bangla full-text search",
+         "file": "sql/pg_bangla_fts--1.0.sql",
+         "docfile": "README.md",
+         "version": "1.0.0"
+      }
+   },
+   "prereqs": {
+      "runtime": {
+         "requires": { "PostgreSQL": "16.0.0" }
+      }
+   },
+   "resources": {
+      "repository": {
+        "url": "git://github.com/takiuddinahmed/pg-bangla-fts.git",
+        "web": "https://github.com/takiuddinahmed/pg-bangla-fts",
+        "type": "git"
+      }
+   },
+   "generated_by": "pg_bangla_fts",
+   "meta-spec": { "version": "1.0.0", "url": "https://pgxn.org/meta/spec.txt" },
+   "tags": [ "fulltextsearch", "bangla", "bengali", "text search", "stemmer", "unicode" ]
+}
