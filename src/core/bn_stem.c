@@ -21,6 +21,9 @@ bn_stem(uint32_t *buf, size_t len, const bn_profile *p)
 {
     for (int r = 0; r < BN_STEM_RULE_COUNT; r++) {
         size_t strip = bn_stem_rules[r].strip;
+        const uint32_t *sfx;
+        const uint32_t *tail;
+        bool eq = true;
 
         if (len < strip)
             continue;
@@ -28,10 +31,8 @@ bn_stem(uint32_t *buf, size_t len, const bn_profile *p)
         if (len - strip < p->min_stem_cp)
             continue;
 
-        const uint32_t *sfx = bn_stem_rules[r].cp;
-        const uint32_t *tail = buf + (len - strip);
-        bool eq = true;
-
+        sfx = bn_stem_rules[r].cp;
+        tail = buf + (len - strip);
         for (size_t k = 0; k < strip; k++) {
             if (tail[k] != sfx[k]) { eq = false; break; }
         }

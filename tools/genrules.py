@@ -442,8 +442,31 @@ def gen_protect() -> str:
     return "\n".join(out) + "\n"
 
 
+def gen_version() -> str:
+    """A content hash of every input that affects indexed output.
+
+    Deliberately derived, not hand-maintained: a human-updated version string
+    gets forgotten exactly when it matters, and the consequence here is an index
+    silently built under different linguistics than it is queried with.
+    """
+    import hashlib
+    h = hashlib.sha256()
+    for name in ("fold.tsv", "suffixes.tsv", "protected.txt"):
+        h.update((RULES / name).read_bytes())
+    h.update((VENDOR / "stopwords.txt").read_bytes())
+    digest = h.hexdigest()[:16]
+
+    return (BANNER.format(src="fold.tsv + suffixes.tsv + protected.txt + stopwords.txt")
+            + "#ifndef BN_RULES_VERSION_H\n#define BN_RULES_VERSION_H\n\n"
+            + "/* Changes whenever ANY rule input changes. A change here means\n"
+            + " * indexed output may differ and dependent indexes need REINDEX. */\n"
+            + f'#define BN_RULES_VERSION "{digest}"\n\n'
+            + "#endif /* BN_RULES_VERSION_H */\n")
+
+
 ARTIFACTS = {
     "bn_fold_table.h": gen_fold,
+    "bn_rules_version.h": gen_version,
     "bn_protect_table.h": gen_protect,
     "bn_stem_table.h": gen_stem,
     "bn_stop_table.h": gen_stop,

@@ -73,20 +73,36 @@ is_allowed_in_bangla_token(uint32_t c)
 }
 
 bool
+bn_has_bangla_letter(const uint32_t *cp, size_t len)
+{
+    for (size_t i = 0; i < len; i++)
+        if (is_bangla_letter(cp[i]))
+            return true;
+    return false;
+}
+
+bool
 bn_claims_token(const uint32_t *cp, size_t len)
 {
-    size_t bangla = 0;
+    size_t bangla = 0, digits = 0;
 
     for (size_t i = 0; i < len; i++) {
         if (!is_allowed_in_bangla_token(cp[i]))
             return false;
         if (is_bangla_letter(cp[i]))
             bangla++;
+        else if (cp[i] >= 0x0030u && cp[i] <= 0x0039u)
+            digits++;
     }
-    /* Requires a Bangla LETTER, not merely an allowed codepoint: a digit-only
-     * token (Bangla digits are folded to ASCII by stage 1) must fall through
-     * rather than enter suffix stripping. */
-    return bangla > 0;
+
+    /* Claim a digit-only token too, so the ASCII fold reaches the index.
+     *
+     * Declining it instead -- as an earlier version did -- meant the fold was
+     * computed and then DISCARDED, because `simple` then indexed the original:
+     * ১২৩ became the lexeme '১২৩', so a user searching 123 never found it. The
+     * spec's requirement was to refuse to STEM digits, not to refuse to claim
+     * them. bn_lexize skips stemming when there is no Bangla letter. */
+    return bangla > 0 || digits > 0;
 }
 
 /* ------------------------------------------------------------------ lexize */
@@ -125,11 +141,19 @@ bn_lexize(const uint32_t *in, size_t in_len,
         bn_stopset_contains(stops, out, len))
         return BN_STOPWORD;
 
-    /* Protected words are emitted unstemmed. Checked after folding, like
-     * stopwords, because that is the form the stemmer would see. */
-    if (!p->use_protected || prot == NULL || prot->profile != p->id ||
-        !bn_protectset_contains(prot, out, len))
-        len = bn_stem(out, len, p);
+    /* Two reasons to skip stemming:
+     *  - the word is protected (rules/protected.txt), or
+     *  - it contains no Bangla letter at all, i.e. it is a folded digit string.
+     *    Suffix rules applied to 123 would corrupt it.  */
+    {
+        bool protected_word =
+            p->use_protected && prot != NULL && prot->profile == p->id &&
+            bn_protectset_contains(prot, out, len);
+        bool has_letter = bn_has_bangla_letter(out, len);
+
+        if (!protected_word && has_letter)
+            len = bn_stem(out, len, p);
+    }
     if (len == 0)
         return BN_NOT_CLAIMED;
 

@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "bn_stop_table.h"    /* BN_STOP_COUNT / BN_STOP_MAX_CP */
+#include "bn_rules_version.h" /* BN_RULES_VERSION */
 #include "bn_protect_table.h" /* BN_PROTECT_COUNT / BN_PROTECT_MAX_CP */
 
 /* ---------------------------------------------------------------- profiles */
@@ -166,6 +167,12 @@ typedef enum {
  * "Has a Bangla codepoint" is deliberately NOT the predicate: a digit-only
  * token must not pull a Latin token into the Bangla stemmer. */
 bool bn_claims_token(const uint32_t *cp, size_t len);
+
+/* True if the token contains at least one Bangla LETTER (not merely a Bangla
+ * codepoint). Stemming is skipped when this is false: a folded digit string
+ * like "123" must not have suffix rules applied to it. Exposed so the property
+ * tests can mirror bn_lexize exactly instead of keeping a copy that drifts. */
+bool bn_has_bangla_letter(const uint32_t *cp, size_t len);
 
 /* The full pipeline for one token: normalize -> fold -> stopword -> stem.
  * Reads `in`, writes to `out` (capacity must be >= in_len; see the length

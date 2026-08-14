@@ -1,0 +1,38 @@
+# PGXS build for the PostgreSQL extension.
+#
+# Deliberately SEPARATE from the root Makefile. The root one builds the pure-C
+# core and its tests with no PostgreSQL present -- that is the design principle
+# that lets the differential, property and fuzz suites run in CI in milliseconds.
+# Folding both into one PGXS makefile would make every core test depend on a
+# server installation.
+#
+#   make -f Makefile.pgxs            build
+#   make -f Makefile.pgxs install
+#   make -f Makefile.pgxs installcheck   (needs a running server)
+
+MODULE_big = pg_bangla_fts
+
+# The core is compiled straight in. It has no PostgreSQL dependencies, so the
+# same objects that bn_cli and bn_proptest exercise are the ones that ship.
+OBJS = src/pg/bn_dict.o src/pg/bn_funcs.o \
+       src/core/bn_utf8.o src/core/bn_normalize.o src/core/bn_fold.o \
+       src/core/bn_stop.o src/core/bn_stem.o src/core/bn_pipeline.o
+
+EXTENSION = pg_bangla_fts
+DATA = sql/pg_bangla_fts--1.0.sql
+PGFILEDESC = "pg_bangla_fts - Bangla full-text search"
+
+REGRESS = 01_basic 02_dictionary 03_config 04_mixed_script 05_headline
+REGRESS_OPTS = --inputdir=test --outputdir=test
+
+PG_CPPFLAGS = -Isrc/core
+
+PG_CONFIG ?= pg_config
+PGXS := $(shell $(PG_CONFIG) --pgxs)
+include $(PGXS)
+
+# PostgreSQL 16 is the floor: on 15 and older the parser splits Bangla words at
+# ZWJ/ZWNJ before any dictionary can see them, so a dictionary cannot repair it.
+ifeq ($(shell test $(MAJORVERSION) -lt 16 && echo yes),yes)
+$(error pg_bangla_fts requires PostgreSQL 16 or later (found $(MAJORVERSION)))
+endif

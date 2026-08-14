@@ -22,8 +22,8 @@
 #include "postgres.h"
 
 #include "commands/defrem.h"
-#include "tsearch/ts_locale.h"
 #include "tsearch/ts_public.h"
+#include "mb/pg_wchar.h"
 #include "utils/builtins.h"
 
 #include "bn_core.h"

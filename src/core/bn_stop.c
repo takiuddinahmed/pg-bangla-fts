@@ -22,6 +22,7 @@ bn_stopset_init(bn_stopset *set, const bn_profile *p)
     for (int i = 0; i < BN_STOP_COUNT; i++) {
         uint32_t tmp[BN_STOP_MAX_CP];
         size_t len = bn_stop_words[i].len;
+        bool dup;
 
         for (size_t k = 0; k < len; k++)
             tmp[k] = bn_stop_words[i].cp[k];
@@ -31,7 +32,7 @@ bn_stopset_init(bn_stopset *set, const bn_profile *p)
 
         /* Folding can collapse two raw stopwords onto one form. Keeping both
          * would only waste comparisons, so drop the duplicate. */
-        bool dup = false;
+        dup = false;
         for (uint16_t j = 0; j < n && !dup; j++) {
             if (set->len[j] != len)
                 continue;
@@ -60,9 +61,9 @@ bn_stopset_contains(const bn_stopset *set, const uint32_t *cp, size_t len)
         return false;
 
     for (uint16_t i = 0; i < set->n; i++) {
+        bool eq = true;
         if (set->len[i] != len)
             continue;
-        bool eq = true;
         for (size_t k = 0; k < len; k++)
             if (set->cp[i][k] != cp[k]) { eq = false; break; }
         if (eq)
@@ -109,9 +110,9 @@ bn_protectset_contains(const bn_protectset *set, const uint32_t *cp, size_t len)
         return false;
 
     for (uint16_t i = 0; i < set->n; i++) {
+        bool eq = true;
         if (set->len[i] != len)
             continue;
-        bool eq = true;
         for (size_t k = 0; k < len; k++)
             if (set->cp[i][k] != cp[k]) { eq = false; break; }
         if (eq)

@@ -36,7 +36,7 @@
 ক্ষমা	review	ক্ষম	খম	ক্ষ conjunct; Lucene's Khio typo means it is not folded to খ
 লক্ষ	review	<STOPWORD>	<STOPWORD>	another ক্ষ word
 র‍্যাব	review	র্যা	রে	contains ZWJ; joiner stripped
-১২৩	review	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla digits; folded to ASCII then NOT claimed
+১২৩	review	123	123	Bangla digits; folded to ASCII then NOT claimed
 ২০২৪সাল	review	2024সাল	2024সাল	digits fused to a word
 থেকে	review	<STOPWORD>	<STOPWORD>	stopword ending in a stemmable suffix
 এই	review	<STOPWORD>	<STOPWORD>	plain stopword
@@ -64,7 +64,7 @@ PostgreSQLবাংলা	review	<NOT_CLAIMED>	<NOT_CLAIMED>	mixed script; must 
 য়	ok	য়	য়	precomposed U+09DF
 য়	ok	য়	য়	decomposed য + nukta; must equal the row above
 ঢ‌়	ok	ঢ়	<STOPWORD>	base + ZWNJ + nukta: joiner must be stripped BEFORE composition
-১২৩	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	digits only: folded to ASCII, then declined so `simple` indexes it
+১২৩	ok	123	123	digits only: folded to ASCII and CLAIMED, so ১২৩ and 123 match
 café	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Latin only: declined, so english_stem gets it
 PostgreSQLবাংলা	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla + Latin: declined, left intact for `simple`
 বাংলাЖ	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla + Cyrillic: declined. Allowlist, not a Latin-only blocklist

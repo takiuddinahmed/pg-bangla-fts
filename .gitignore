@@ -6,3 +6,6 @@
 test/lucene/.m2/
 test/lucene/jars/*.jar
 /bn_cli
+/test/results/
+/regression.diffs
+/regression.out

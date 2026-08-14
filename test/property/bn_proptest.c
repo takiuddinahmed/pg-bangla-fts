@@ -255,8 +255,10 @@ main(int argc, char **argv)
                              bn_stopset_contains(&stops[pi], ref, rl))
                         expect = BN_STOPWORD;
                     else {
-                        if (!(p->use_protected && prot[pi].profile == p->id &&
-                              bn_protectset_contains(&prot[pi], ref, rl)))
+                        bool prot_hit = p->use_protected &&
+                                        prot[pi].profile == p->id &&
+                                        bn_protectset_contains(&prot[pi], ref, rl);
+                        if (!prot_hit && bn_has_bangla_letter(ref, rl))
                             rl = bn_stem(ref, rl, p);
                         expect = (rl == 0) ? BN_NOT_CLAIMED : BN_LEXEME;
                     }

@@ -1,0 +1,11 @@
+# pg_bangla_fts -- Bangla full-text search for PostgreSQL
+comment = 'Bangla (Bengali) full-text search: normalization, stemming, stopwords'
+default_version = '1.0'
+module_pathname = '$libdir/pg_bangla_fts'
+relocatable = false
+# Not relocatable and not trusted: creating a TEXT SEARCH TEMPLATE requires a
+# true superuser, because a faulty template can crash the backend. That is also
+# precisely why this extension cannot run on managed clouds - see the roadmap's
+# Phase 3, which exists to address exactly that.
+trusted = false
+requires = ''
