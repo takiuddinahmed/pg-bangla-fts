@@ -1,5 +1,21 @@
 # pg_bangla_fts Phase 1 — Investigation Block Implementation Plan
 
+> **Status: executed 2026-08-15. Retained as a record; do not follow it as written.**
+>
+> Tasks 1–3 completed. **Task 4 was dropped**, not skipped: the parser matrix (Task 2) answered
+> its questions outright — the Approach A premise, `ts_headline`, and query symmetry — and the
+> only remaining item, custom-parser viability, moved to Phase 1b's own gate when Phase 1b was
+> demoted off the critical path.
+>
+> The plan also assumed an architecture that the measurement invalidated. It targets PG 14–18
+> and pre-parser normalization; the extension now targets **PG 16+** with a **dictionary-only**
+> design. Current truth lives in
+> [`../specs/001-pg-bangla-fts-phase1-design.md`](../specs/001-pg-bangla-fts-phase1-design.md)
+> and the three findings documents.
+>
+> Kept because it shows *why* the investigation ran before any code was written, which is the
+> decision that saved the design.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the measurement and oracle infrastructure that answers Phase 1's four open questions, so the implementation block (tasks 5–10) can be planned against facts instead of predictions.
@@ -8,8 +24,8 @@
 
 **Tech Stack:** Docker, PostgreSQL 14–18 (official images), bash, psql, Java 21 + Apache Lucene (containerised), Python 3.14 (later, for `genrules.py`).
 
-**Spec:** `docs/superpowers/specs/2026-08-15-pg-bangla-fts-phase1-design.md`
-**Roadmap:** `docs/superpowers/specs/2026-08-15-pg-bangla-fts-roadmap.md`
+**Spec:** `docs/superpowers/specs/001-pg-bangla-fts-phase1-design.md`
+**Roadmap:** `docs/superpowers/specs/002-pg-bangla-fts-roadmap.md`
 
 ## Global Constraints
 
@@ -236,8 +252,8 @@ Runs across PG 14-18 on both glibc and musl with no host install."
 
 **Files:**
 - Create: `test/matrix/golden/*.txt` (10 environments)
-- Create: `docs/findings/2026-08-15-parser-matrix.md`
-- Modify: `docs/superpowers/specs/2026-08-15-pg-bangla-fts-phase1-design.md` (§4.1 and open question 4)
+- Create: `docs/findings/001-parser-matrix.md`
+- Modify: `docs/superpowers/specs/001-pg-bangla-fts-phase1-design.md` (§4.1 and open question 4)
 
 **Interfaces:**
 - Consumes: `run-matrix.sh` from Task 1.
@@ -261,7 +277,7 @@ Expected: this is the whole point of the task. **Any** difference between enviro
 
 - [ ] **Step 3: Write the findings document**
 
-Create `docs/findings/2026-08-15-parser-matrix.md` recording, for each of the four spec §4.1 predictions: what was predicted, what was measured, and whether it held across all 10 environments. State explicitly which environments disagree, if any.
+Create `docs/findings/001-parser-matrix.md` recording, for each of the four spec §4.1 predictions: what was predicted, what was measured, and whether it held across all 10 environments. State explicitly which environments disagree, if any.
 
 - [ ] **Step 4: Update the spec**
 
@@ -287,7 +303,7 @@ measured in-database results."
 - Create: `test/lucene/golden/bengali-analyzer.txt`
 - Create: `vendor/lucene/` (verbatim sources)
 - Create: `NOTICE`
-- Create: `docs/findings/2026-08-15-lucene-stage-order.md`
+- Create: `docs/findings/002-lucene-stage-order.md`
 - Modify: spec §6.6 and open question 1
 
 **Interfaces:**
@@ -457,7 +473,7 @@ under the BSD license. Its provenance header is preserved verbatim.
 
 - [ ] **Step 6: Write the findings document and update the spec**
 
-Create `docs/findings/2026-08-15-lucene-stage-order.md` stating the pinned version, the measured stage order, and the evidence. Amend spec §6.6 to replace the "Open" note with the measured answer, and close open question 1.
+Create `docs/findings/002-lucene-stage-order.md` stating the pinned version, the measured stage order, and the evidence. Amend spec §6.6 to replace the "Open" note with the measured answer, and close open question 1.
 
 - [ ] **Step 7: Commit**
 
@@ -479,7 +495,7 @@ Vendors Lucene sources under Apache-2.0 with NOTICE."
 
 **Files:**
 - Create: `spike/` (throwaway — labelled as such)
-- Create: `docs/findings/2026-08-15-approach-a-spike.md`
+- ~~Create: `docs/findings/004-approach-a-spike.md`~~ — **never written; task dropped, see banner at top**
 - Modify: spec open questions 2 and 3
 
 **Interfaces:**
@@ -550,7 +566,7 @@ Confirm these resolve to real `pg_proc` entries. Then record honestly what remai
 
 - [ ] **Step 5: Write the findings document**
 
-Create `docs/findings/2026-08-15-approach-a-spike.md` with: the Approach A verdict, answers to open questions 2 and 3, the parser-gate assessment against the spec's six acceptance criteria (marking each proven / unproven / refuted), and an explicit statement that `spike/` is throwaway.
+*(Not written — task dropped.)* Would have created `docs/findings/004-approach-a-spike.md` with: the Approach A verdict, answers to open questions 2 and 3, the parser-gate assessment against the spec's six acceptance criteria (marking each proven / unproven / refuted), and an explicit statement that `spike/` is throwaway.
 
 - [ ] **Step 6: Update the spec and commit**
 

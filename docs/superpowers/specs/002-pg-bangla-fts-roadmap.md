@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-15
 **Status:** Living document
-**Companion:** [Phase 1 design](./2026-08-15-pg-bangla-fts-phase1-design.md)
+**Companion:** [Phase 1 design](./001-pg-bangla-fts-phase1-design.md)
 
 ---
 
@@ -55,12 +55,12 @@ production A/B tuning legitimately stays in Phase 4.
 
 ## 3. Phase 1 — Core extension
 
-Fully specified in the [Phase 1 design](./2026-08-15-pg-bangla-fts-phase1-design.md).
+Fully specified in the [Phase 1 design](./001-pg-bangla-fts-phase1-design.md).
 
 **Supported range: PostgreSQL 16+** (not 14–18). Measured: PG ≤15 splits Bangla words at
 ZWJ/ZWNJ before any dictionary can see them, so a dictionary cannot repair it; PG ≥16 does not.
 Supporting 14/15 would mean carrying pre-parser normalization permanently for two majors at
-EOL in Nov 2026 and Nov 2027. See `docs/findings/2026-08-15-parser-matrix.md`.
+EOL in Nov 2026 and Nov 2027. See `docs/findings/001-parser-matrix.md`.
 
 **Delivers.** `TEXT SEARCH CONFIGURATION bangla`, usable directly via stock
 `to_tsvector('bangla', …)`, `plainto_tsquery`, `websearch_to_tsquery` and `ts_headline`; a

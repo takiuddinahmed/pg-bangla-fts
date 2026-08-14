@@ -8,7 +8,7 @@ databases, across PostgreSQL majors and libc implementations.
 Character classification predictions made from `iswalpha`/`iswpunct` on the host **do not
 reliably predict `ts_parse` behaviour**. Three of the original design's predictions were wrong,
 and one of them — "the decomposed nukta splits words" — had been called the strongest argument
-for a whole architectural approach. See `docs/findings/2026-08-15-parser-matrix.md`.
+for a whole architectural approach. See `docs/findings/001-parser-matrix.md`.
 
 Anything this project claims about tokenization must be established here, not inferred.
 

@@ -9,7 +9,7 @@ and the managed-cloud SQL backend are separate phases with their own specs.
 > original §4.1 were wrong, and the architecture changed as a result: the supported range is now
 > **PG 16+**, pre-parser normalization ("Approach A") and its wrapper functions are **dropped**,
 > `TEXT SEARCH CONFIGURATION bangla` **ships**, and `ts_headline` is **supported**. Evidence and
-> full reasoning: [`docs/findings/2026-08-15-parser-matrix.md`](../../findings/2026-08-15-parser-matrix.md).
+> full reasoning: [`docs/findings/001-parser-matrix.md`](../../findings/001-parser-matrix.md).
 
 ---
 
@@ -79,7 +79,7 @@ parts of this design.
 ### 4.1 Parser behaviour, measured in-database
 
 Source: `test/matrix/golden/*.txt` — `ts_parse('default', …)` across PG 14–18 × {glibc 2.41,
-musl}, 10 environments. Full analysis in `docs/findings/2026-08-15-parser-matrix.md`.
+musl}, 10 environments. Full analysis in `docs/findings/001-parser-matrix.md`.
 
 | Behaviour | PG 14–15 | PG 16–18 | libc effect |
 |---|---|---|---|
@@ -201,7 +201,7 @@ so building the extension never requires Python.
 Rule-selection semantics are defined formally *before* the validator is written; otherwise
 "unreachable" and "shadowed" rule detection cannot be sound when guards, ordering, normalization
 and minimum lengths interact. They are now written down in
-`docs/findings/2026-08-15-rule-shape.md` §5. **Units are codepoints** — never bytes, never
+`docs/findings/003-rule-shape.md` §5. **Units are codepoints** — never bytes, never
 grapheme clusters.
 
 **Not everything can be data.** Reading the vendored sources showed that 4 of the 13
@@ -282,7 +282,7 @@ Longest-match-first over **105** suffix rules ported from Lucene, with the
 
 *An earlier draft said Lucene "lacks" a guard. It does not — every rule requires
 `len > strip + 1`, i.e. at least 2 codepoints remain. Our change is a raise, not an addition.
-Formal rule-selection semantics: `docs/findings/2026-08-15-rule-shape.md`.*
+Formal rule-selection semantics: `docs/findings/003-rule-shape.md`.*
 
 The raise is not hypothetical. Measured on Lucene 9.11.1:
 
@@ -305,7 +305,7 @@ stopwords are caught.
 **Measured and closed.** Lucene 9.11.1 removes stopwords **before** stemming — the same order
 specified above. Evidence: `থেকে` is a stopword that stems to `থে`, which is *not* a stopword;
 the analyzer emits nothing, so the stopword filter must have seen the unstemmed form. Full
-reasoning in `docs/findings/2026-08-15-lucene-stage-order.md`.
+reasoning in `docs/findings/002-lucene-stage-order.md`.
 
 *The original draft guessed the opposite — that Lucene applied stopwords after stemming, "the
 reverse of the Postgres convention." There is no conflict: matching Lucene and being idiomatic
