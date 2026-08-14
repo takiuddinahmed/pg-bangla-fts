@@ -14,7 +14,7 @@ CORE_SRC := src/core/bn_utf8.c src/core/bn_normalize.c src/core/bn_fold.c \
 CORE_OBJ := $(CORE_SRC:.c=.o)
 GENERATED := src/core/bn_fold_table.h src/core/bn_stem_table.h src/core/bn_stop_table.h
 
-.PHONY: all clean check rules selftest asan semgrep verify proptest fuzz gold
+.PHONY: all clean check rules selftest asan semgrep verify verify-full proptest fuzz gold
 all: bn_cli bn_proptest
 
 bn_cli: $(CORE_OBJ) src/core/bn_cli.o
@@ -46,14 +46,19 @@ proptest: bn_proptest
 # Property tests under sanitizers is where the in-place mutation and index
 # rewinding actually get stressed. Several seeds, because generation is
 # deterministic per seed and one seed explores one path.
-fuzz: asan bn_proptest
+# Sequential recipe, not unordered prerequisites: `make -j fuzz` would otherwise
+# let asan's clean race the bn_proptest build.
+fuzz:
+	$(MAKE) asan
 	@for s in 1 2 3 4 5 6 7 8; do ./bn_proptest 100000 $$s || exit 1; done
+	$(MAKE) clean && $(MAKE) all
 
 # Sanitizers matter here: the core does in-place buffer mutation with index
 # rewinding ported from Java, which is exactly where off-by-one lives.
 asan: CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Werror -pedantic \
                 -fsanitize=address,undefined -fno-omit-frame-pointer
-asan: clean bn_cli bn_proptest
+asan: clean
+	$(MAKE) CFLAGS="$(CFLAGS)" bn_cli bn_proptest
 
 # SAST on the C. Containerised for the same reason everything else here is:
 # no host install, reproducible. vendor/ is excluded - it is upstream Java we
@@ -69,6 +74,9 @@ gold: bn_cli
 
 verify: check selftest proptest gold
 	python3 test/diff/compare.py
+
+# The full gate. Slow; run before a release or a risky change.
+verify-full: verify fuzz semgrep
 
 clean:
 	rm -f $(CORE_OBJ) src/core/bn_cli.o test/property/bn_proptest.o bn_cli bn_proptest

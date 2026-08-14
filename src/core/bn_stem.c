@@ -8,7 +8,9 @@
  *
  * The guard differs from Lucene's only in magnitude. Lucene requires
  * `len > strip + 1`, i.e. 2 codepoints remain -- which lets বাংলা lose লা and
- * become বাং, destroying the word "Bangla". Production profiles require 4.
+ * become বাং, destroying the word "Bangla". Production profiles keep Lucene's 2
+ * and rescue the casualties via rules/protected.txt -- raising the guard was
+ * measured to wreck recall on common short words.
  */
 
 #include "bn_core.h"

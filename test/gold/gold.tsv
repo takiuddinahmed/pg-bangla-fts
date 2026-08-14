@@ -46,3 +46,28 @@ PostgreSQLবাংলা	review	<NOT_CLAIMED>	<NOT_CLAIMED>	mixed script; must 
 শিক্ষা	review	শিক্ষ	সিকখ	ক্ষ + aggressive শ->স interaction
 বিষ	review	বিষ	বিস	ষ; conservative keeps it distinct from বিস
 বিস	review	বিস	বিস	minimal pair with বিষ
+
+# ---------------------------------------------------------------------------
+# MECHANICAL CONTRACTS -- locked, no native-speaker review required.
+#
+# These are settled engineering requirements, not linguistic judgements: the
+# two legal spellings of a word must agree, a non-Bangla token must be
+# declined so another dictionary can have it, a stopword must yield nothing.
+# Locking them now means `make gold` is a real regression gate today rather
+# than only after review -- a target that cannot fail teaches people to
+# ignore it.
+# ---------------------------------------------------------------------------
+বড়	ok	বড়	বর	both legal nukta encodings MUST produce one lexeme (precomposed U+09DC)
+বড়	ok	বড়	বর	the DECOMPOSED spelling; this row must equal the one above
+ঢ়	ok	ঢ়	<STOPWORD>	precomposed U+09DD
+ঢ়	ok	ঢ়	<STOPWORD>	decomposed ঢ + nukta; must equal the row above
+য়	ok	য়	য়	precomposed U+09DF
+য়	ok	য়	য়	decomposed য + nukta; must equal the row above
+ঢ‌়	ok	ঢ়	<STOPWORD>	base + ZWNJ + nukta: joiner must be stripped BEFORE composition
+১২৩	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	digits only: folded to ASCII, then declined so `simple` indexes it
+café	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Latin only: declined, so english_stem gets it
+PostgreSQLবাংলা	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla + Latin: declined, left intact for `simple`
+বাংলাЖ	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla + Cyrillic: declined. Allowlist, not a Latin-only blocklist
+বাংলাα	ok	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla + Greek: declined
+এই	ok	<STOPWORD>	<STOPWORD>	a stopword yields no lexeme
+বাংলা	ok	বাংলা	বাংলা	protected word is emitted UNSTEMMED

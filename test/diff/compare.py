@@ -2,8 +2,9 @@
 """Differential test: bn_cli (lucene-compat) vs the frozen Lucene oracle.
 
 Only meaningful in the lucene-compat profile. The production profiles fold
-conservatively and guard stems at 4, so they are BY CONSTRUCTION not
-byte-comparable to Lucene -- a test expecting otherwise would be wrong-headed.
+conservatively, honour a protected-word list and correct Lucene's Khio typo, so
+they are BY CONSTRUCTION not byte-comparable to Lucene -- a test expecting
+otherwise would be wrong-headed.
 """
 import re, subprocess, sys
 
@@ -56,6 +57,12 @@ res = subprocess.run([f'{ROOT}/bn_cli', '--profile', 'lucene-compat'],
 if res.returncode != 0:
     sys.exit(f"bn_cli failed: {res.stderr}")
 out = res.stdout.splitlines()
+# zip() would silently pair fewer rows and still report agree=N. A short read
+# must be a failure, not invisible.
+if len(out) != len(single):
+    sys.exit(f"bn_cli returned {len(out)} lines for {len(single)} inputs")
+if not single:
+    sys.exit("no comparable cases -- the oracle or the exclusion logic broke")
 
 print(f"{'case':<18}{'input':<14}{'lucene':<14}{'bn_cli':<14}verdict")
 print("-" * 74)

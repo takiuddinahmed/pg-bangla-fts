@@ -23,10 +23,17 @@ def lexize(words, profile):
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"bn_cli failed: {r.stderr}")
-    out = {}
-    for w, line in zip(words, r.stdout.splitlines()):
-        kind, val = line.split("\t")[1], line.split("\t")[2]
-        out[w] = val if kind == "LEXEME" else f"<{kind}>"
+    lines = r.stdout.splitlines()
+    # zip() would silently pair fewer rows and still report success. Indexed by
+    # ROW, not keyed by word, so duplicate words cannot shadow each other.
+    if len(lines) != len(words):
+        sys.exit(f"bn_cli returned {len(lines)} lines for {len(words)} inputs")
+    out = []
+    for line in lines:
+        f = line.split("\t")
+        if len(f) != 3:
+            sys.exit(f"malformed bn_cli output: {line!r}")
+        out.append(f[2] if f[1] == "LEXEME" else f"<{f[1]}>")
     return out
 
 
@@ -41,16 +48,21 @@ words = [r[0] for r in rows]
 got_c = lexize(words, "conservative")
 got_a = lexize(words, "aggressive")
 
+for _, status, *_ in rows:
+    if status not in ("ok", "review"):
+        sys.exit(f"unknown status {status!r} in gold.tsv -- typo would silently "
+                 "downgrade a regression lock")
+
 locked_fail, drift, locked_ok = [], [], 0
-for word, status, cons, aggr, why in rows:
-    ok = got_c[word] == cons and got_a[word] == aggr
+for i, (word, status, cons, aggr, why) in enumerate(rows):
+    ok = got_c[i] == cons and got_a[i] == aggr
     if status == "ok":
         if ok:
             locked_ok += 1
         else:
-            locked_fail.append((word, cons, got_c[word], aggr, got_a[word]))
+            locked_fail.append((word, cons, got_c[i], aggr, got_a[i]))
     elif not ok:
-        drift.append((word, cons, got_c[word], aggr, got_a[word]))
+        drift.append((word, cons, got_c[i], aggr, got_a[i]))
 
 for word, ec, gc, ea, ga in locked_fail:
     print(f"  FAIL {word}: conservative {ec!r} -> {gc!r}, aggressive {ea!r} -> {ga!r}")

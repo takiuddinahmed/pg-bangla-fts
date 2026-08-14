@@ -51,11 +51,25 @@ is_bangla_letter(uint32_t c)
            (c >= 0x09F0u && c <= 0x09F1u);      /* Assamese ra/wa */
 }
 
+/* ALLOWLIST, not a blocklist.
+ *
+ * An earlier version rejected only Latin letters, so বাংলাЖ, বাংলাα and بাংলاع
+ * were all CLAIMED -- flatly contradicting the documented contract that a
+ * claimed token's letters are exclusively Bangla. Enumerating every non-Bangla
+ * script is unwinnable; enumerating what Bangla text may legitimately contain
+ * is small and checkable.
+ *
+ * Declining is the safe direction: the token falls through to english_stem or
+ * simple and is indexed verbatim, so nothing is lost -- it merely is not
+ * stemmed as Bangla. */
 static bool
-is_latin_letter(uint32_t c)
+is_allowed_in_bangla_token(uint32_t c)
 {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-           (c >= 0x00C0u && c <= 0x024Fu);      /* Latin-1 Supp + Ext-A/B */
+    if (c >= 0x0980u && c <= 0x09FFu)   /* the whole Bengali block */
+        return true;
+    if (c >= 0x0030u && c <= 0x0039u)   /* ASCII digits: Bangla digits fold here */
+        return true;
+    return false;
 }
 
 bool
@@ -64,12 +78,12 @@ bn_claims_token(const uint32_t *cp, size_t len)
     size_t bangla = 0;
 
     for (size_t i = 0; i < len; i++) {
-        if (is_latin_letter(cp[i]))
-            return false;      /* Latin present: let english_stem/simple have it */
+        if (!is_allowed_in_bangla_token(cp[i]))
+            return false;
         if (is_bangla_letter(cp[i]))
             bangla++;
     }
-    /* Requires a Bangla LETTER, not merely a Bangla codepoint: a digit-only
+    /* Requires a Bangla LETTER, not merely an allowed codepoint: a digit-only
      * token (Bangla digits are folded to ASCII by stage 1) must fall through
      * rather than enter suffix stripping. */
     return bangla > 0;

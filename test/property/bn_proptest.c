@@ -14,6 +14,7 @@
  */
 
 #include "bn_core.h"
+#include "bn_stem_table.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,10 +56,35 @@ static const uint32_t interesting[] = {
 };
 #define N_INTERESTING (sizeof interesting / sizeof interesting[0])
 
+/* Uniform noise reaches an exact 8-codepoint suffix with probability ~27^-8,
+ * so the longest stem rules were effectively UNREACHABLE and the suite only
+ * ever exercised generic truncation. Construct stem candidates deliberately:
+ * random stem + a real suffix drawn from the generated table. */
 static size_t
 gen(uint32_t *buf, size_t maxlen)
 {
-    size_t n = 1 + rnd_below((uint32_t) maxlen - 1);
+    /* Length biased to boundaries -- 0/1/2 and the min_stem_cp neighbourhood
+     * are where the guards live -- rather than uniform over 1..63. */
+    static const size_t boundaries[] = { 1, 2, 3, 4, 5, 6, 8, 9, 16, 63 };
+    size_t n;
+
+    if (rnd_below(100) < 40) {
+        /* Stem-shaped: a body plus a REAL suffix, so every rule is reachable
+         * and longest-match ordering actually gets exercised. */
+        const bn_stem_rule *rule = &bn_stem_rules[rnd_below(BN_STEM_RULE_COUNT)];
+        size_t body = rnd_below(6);
+        n = 0;
+        for (size_t i = 0; i < body && n < maxlen; i++)
+            buf[n++] = interesting[rnd_below(N_INTERESTING)];
+        for (size_t i = 0; i < rule->strip && n < maxlen; i++)
+            buf[n++] = rule->cp[i];
+        if (n == 0)
+            buf[n++] = 0x0995u;
+        return n;
+    }
+
+    n = boundaries[rnd_below(sizeof boundaries / sizeof boundaries[0])];
+    if (n > maxlen) n = maxlen;
     for (size_t i = 0; i < n; i++)
         buf[i] = interesting[rnd_below(N_INTERESTING)];
     return n;
@@ -203,18 +229,54 @@ main(int argc, char **argv)
                 }
             }
 
-            /* P8: lexize is deterministic and agrees with the staged pipeline. */
+            /* P8: bn_lexize EQUALS an independently staged pipeline.
+             *
+             * The previous version compared bn_lexize against a second call to
+             * bn_lexize, which only proved determinism -- a consistently wrong
+             * pipeline passed. Reconstructing the stages here is what actually
+             * catches a reordered stage, a skipped stopword check, a double
+             * fold, or wrong result classification. */
             {
-                uint32_t o1[MAXCP], o2[MAXCP];
-                size_t l1 = 0, l2 = 0;
-                bn_result r1 = bn_lexize(in, n, o1, &l1, p, &stops[pi], &prot[pi]);
-                bn_result r2 = bn_lexize(in, n, o2, &l2, p, &stops[pi], &prot[pi]);
-                if (r1 != r2 || (r1 == BN_LEXEME &&
-                    (l1 != l2 || memcmp(o1, o2, l1 * sizeof *o1) != 0))) {
-                    dump("lexize not deterministic", in, n); fail++; continue;
+                uint32_t ref[MAXCP], got[MAXCP];
+                size_t rl, gl = 0;
+                bn_result expect, actual;
+
+                memcpy(ref, in, n * sizeof *ref);
+                rl = bn_normalize(ref, n, p);
+                if (rl == 0)
+                    expect = BN_NOT_CLAIMED;
+                else if (p->claim_script && !bn_claims_token(ref, rl))
+                    expect = BN_NOT_CLAIMED;
+                else {
+                    rl = bn_fold(ref, rl, p);
+                    if (rl == 0)
+                        expect = BN_NOT_CLAIMED;
+                    else if (stops[pi].profile == p->id &&
+                             bn_stopset_contains(&stops[pi], ref, rl))
+                        expect = BN_STOPWORD;
+                    else {
+                        if (!(p->use_protected && prot[pi].profile == p->id &&
+                              bn_protectset_contains(&prot[pi], ref, rl)))
+                            rl = bn_stem(ref, rl, p);
+                        expect = (rl == 0) ? BN_NOT_CLAIMED : BN_LEXEME;
+                    }
                 }
-                if (r1 == BN_LEXEME && l1 > n) {
-                    dump("lexize grew", in, n); fail++; continue;
+
+                actual = bn_lexize(in, n, got, &gl, p, &stops[pi], &prot[pi]);
+                if (actual != expect) {
+                    dump("lexize result disagrees with staged pipeline", in, n);
+                    fprintf(stderr, "    expect=%d actual=%d profile=%s\n",
+                            (int) expect, (int) actual, p->name);
+                    fail++; goto next_profile;
+                }
+                if (expect == BN_LEXEME &&
+                    (gl != rl || memcmp(got, ref, gl * sizeof *got) != 0)) {
+                    dump("lexize output disagrees with staged pipeline", in, n);
+                    dump("  staged", ref, rl); dump("  lexize", got, gl);
+                    fail++; goto next_profile;
+                }
+                if (expect == BN_LEXEME && gl > n) {
+                    dump("lexize grew", in, n); fail++; goto next_profile;
                 }
             }
         next_profile: ;
