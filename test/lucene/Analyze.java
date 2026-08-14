@@ -47,6 +47,10 @@ public class Analyze {
     // Control: a NON-stopword that stems, to prove stemming happens at all.
     {"nonstop_stemmed",  "বাংলাদেশের"},
 
+    // --- Khio typo probe (U+09B7 ssa vs U+09BF i-kar) -------------------
+    {"khio_real",   "\u0995\u09CD\u09B7"},          // ক্ষ  ka+hoshonto+SSA - what the comment says
+    {"khio_literal","\u0995\u09CD\u09BF"},          // ক্ি  ka+hoshonto+I-KAR - what the code tests
+    {"khio_word",   "\u0995\u09CD\u09B7\u09AE\u09BE"}, // ক্ষমা (forgiveness)
     // --- normalization cases --------------------------------------------
     {"zwj_rya",          "র‍্যাব"},
     {"zwnj_pair",        "ক‌খ"},

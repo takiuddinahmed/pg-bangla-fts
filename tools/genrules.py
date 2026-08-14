@@ -361,7 +361,58 @@ def gen_stem() -> str:
     return "\n".join(out) + "\n"
 
 
-ARTIFACTS = {"bn_fold_table.h": gen_fold, "bn_stem_table.h": gen_stem}
+def gen_stop() -> str:
+    """Emit the RAW stopwords, not pre-folded ones.
+
+    Folding is profile-dependent, so pre-folding here would mean either two
+    tables or a second implementation of the fold rules in Python. A second
+    implementation is the thing most likely to drift from the C one, so instead
+    the set is folded once at init time by the same C code that folds documents.
+    """
+    words = []
+    for ln in (VENDOR / "stopwords.txt").read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or ln.startswith("|"):
+            continue
+        words.append(ln)
+    # Savoy's list contains 3 exact duplicates (করে, ছিল, আছে) in 119 entries.
+    # Harmless in a set, but carrying them would inflate the table and make the
+    # count a lie. Dedupe, preserving first-seen order, and report.
+    seen: set[str] = set()
+    unique: list[str] = []
+    for w in words:
+        if w in seen:
+            print(f"  note: dropped duplicate stopword {w!r} "
+                  "(redundant in the upstream list)")
+            continue
+        seen.add(w)
+        unique.append(w)
+    words = unique
+
+    longest = max(len(w) for w in words)
+    out = [BANNER.format(src="../vendor/lucene/stopwords.txt"),
+           "#ifndef BN_STOP_TABLE_H", "#define BN_STOP_TABLE_H", "",
+           "#include <stdint.h>", "",
+           "/* Raw, UNFOLDED stopwords as UTF-32. They are folded at init by the",
+           " * same code that folds documents -- see gen_stop() for why. */", "",
+           f"#define BN_STOP_COUNT {len(words)}",
+           f"#define BN_STOP_MAX_CP {longest}", ""]
+    for i, w in enumerate(words):
+        lit = ", ".join(f"0x{ord(c):04X}" for c in w)
+        out.append(f"static const uint32_t bn_stop_{i}[{len(w)}] = {{ {lit} }};")
+    out += ["", "typedef struct { uint8_t len; const uint32_t *cp; } bn_stop_word;", "",
+            "static const bn_stop_word bn_stop_words[BN_STOP_COUNT] = {"]
+    for i, w in enumerate(words):
+        out.append(f"    {{ {len(w)}, bn_stop_{i} }},  /* {w} */")
+    out += ["};", "", "#endif /* BN_STOP_TABLE_H */"]
+    return "\n".join(out) + "\n"
+
+
+ARTIFACTS = {
+    "bn_fold_table.h": gen_fold,
+    "bn_stem_table.h": gen_stem,
+    "bn_stop_table.h": gen_stop,
+}
 
 
 def cmd_generate() -> None:
