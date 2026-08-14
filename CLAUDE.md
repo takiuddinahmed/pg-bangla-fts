@@ -23,6 +23,8 @@ No build system yet. The harnesses run in Docker — **no host PostgreSQL, no ho
 make            # build the pure-C core + bn_cli (no PostgreSQL needed)
 make selftest   # assert the length/ordering invariants
 make asan       # ASan + UBSan build
+make verify     # check + selftest + differential -- run this before committing
+make semgrep    # containerised SAST over src/ and tools/
 python3 test/diff/compare.py   # differential vs the frozen Lucene oracle
 
 # rule pipeline (Python is BUILD-TIME ONLY; generated headers are committed)

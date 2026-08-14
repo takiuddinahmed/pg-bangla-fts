@@ -50,7 +50,13 @@ main(int argc, char **argv)
         } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
             pname = argv[++i];
         } else if (strcmp(argv[i], "--min-stem") == 0 && i + 1 < argc) {
-            min_override = atoi(argv[++i]);
+            char *end;
+            long v = strtol(argv[++i], &end, 10);
+            if (*end != '\0' || v < 0 || v > 255) {
+                fprintf(stderr, "bn_cli: --min-stem must be 0..255\n");
+                return 2;
+            }
+            min_override = (int) v;
         } else if (strcmp(argv[i], "--stage") == 0 && i + 1 < argc) {
             stage = argv[++i];
         } else {
@@ -85,11 +91,14 @@ main(int argc, char **argv)
             size_t ob = 0;
             bn_result r = bn_lexize_utf8(line, n, out, sizeof out, &ob, p, &stops, &prot);
 
+            static const char *const names[] = {
+                "LEXEME", "STOPWORD", "NOT_CLAIMED",
+                "ERR_BAD_UTF8", "ERR_TOO_LONG", "ERR_OUTPUT"
+            };
             if (r == BN_LEXEME)
                 printf("%s\tLEXEME\t%.*s\n", line, (int) ob, out);
             else
-                printf("%s\t%s\t-\n", line,
-                       r == BN_STOPWORD ? "STOPWORD" : "NOT_CLAIMED");
+                printf("%s\t%s\t-\n", line, names[r]);
         } else {
             uint32_t cp[MAXLINE];
             char out[MAXLINE];

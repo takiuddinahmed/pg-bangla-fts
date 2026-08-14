@@ -27,7 +27,7 @@ bn_utf8_decode(const char *in, size_t nbytes, uint32_t *out, size_t out_cap)
         else if ((c & 0xF8) == 0xF0) { cp = c & 0x07u; need = 4; }
         else return BN_BAD;                       /* continuation or invalid lead */
 
-        if (i + need > nbytes) return BN_BAD;     /* truncated at the buffer end */
+        if (need > nbytes - i) return BN_BAD;     /* truncated; phrased to avoid overflow */
 
         for (size_t k = 1; k < need; k++) {
             if ((s[i + k] & 0xC0) != 0x80) return BN_BAD;
@@ -56,6 +56,11 @@ bn_utf8_encode(const uint32_t *cp, size_t n, char *out, size_t out_cap)
 
     for (size_t i = 0; i < n; i++) {
         uint32_t c = cp[i];
+
+        /* Strict on the way out too. Internally-decoded input cannot contain
+         * these, but this function is public and takes arbitrary uint32_t. */
+        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+            return BN_BAD;
 
         if (c < 0x80) {
             if (o + 1 > out_cap) return BN_BAD;

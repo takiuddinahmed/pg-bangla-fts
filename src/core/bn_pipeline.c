@@ -104,12 +104,16 @@ bn_lexize(const uint32_t *in, size_t in_len,
     if (len == 0)
         return BN_NOT_CLAIMED;
 
-    if (stops != NULL && bn_stopset_contains(stops, out, len))
+    /* A set folded for a different profile silently gives wrong answers, so
+     * ignore it rather than trusting it. bn_selftest cannot catch this; only
+     * the guard can. */
+    if (stops != NULL && stops->profile == p->id &&
+        bn_stopset_contains(stops, out, len))
         return BN_STOPWORD;
 
     /* Protected words are emitted unstemmed. Checked after folding, like
      * stopwords, because that is the form the stemmer would see. */
-    if (!p->use_protected || prot == NULL ||
+    if (!p->use_protected || prot == NULL || prot->profile != p->id ||
         !bn_protectset_contains(prot, out, len))
         len = bn_stem(out, len, p);
     if (len == 0)
@@ -129,12 +133,16 @@ bn_lexize_utf8(const char *in, size_t in_bytes,
     size_t n, ol = 0;
     bn_result r;
 
+    /* Bound is in BYTES because decode never yields more codepoints than bytes,
+     * so this is conservative but always safe. It does reject long tokens that
+     * would have fit -- 513 bytes of Bengali is only 171 codepoints -- which is
+     * a deliberate simplicity/safety trade the adapter can revisit. */
     if (in_bytes > sizeof cp_in / sizeof cp_in[0])
-        return BN_NOT_CLAIMED;   /* absurdly long token: leave it alone */
+        return BN_ERR_TOO_LONG;
 
     n = bn_utf8_decode(in, in_bytes, cp_in, sizeof cp_in / sizeof cp_in[0]);
     if (n == (size_t) -1)
-        return BN_NOT_CLAIMED;   /* malformed: never raise from the core */
+        return BN_ERR_BAD_UTF8;  /* never raise from the core; report instead */
 
     r = bn_lexize(cp_in, n, cp_out, &ol, p, stops, prot);
     if (r != BN_LEXEME)
@@ -142,7 +150,7 @@ bn_lexize_utf8(const char *in, size_t in_bytes,
 
     n = bn_utf8_encode(cp_out, ol, out, out_cap);
     if (n == (size_t) -1)
-        return BN_NOT_CLAIMED;
+        return BN_ERR_OUTPUT;
 
     *out_bytes = n;
     return BN_LEXEME;
@@ -179,6 +187,40 @@ bn_selftest(void)
     for (int i = 1; i < BN_STEM_RULE_COUNT; i++)
         if (bn_stem_rules[i].strip > bn_stem_rules[i - 1].strip)
             bad++;
+
+    /* The header claimed this check existed and it did not: a suffix whose
+     * declared strip length disagrees with its array would mis-strip silently.
+     * genrules.py validates it too, but a stale generated header would slip
+     * past that, so assert it at runtime as well. */
+    for (int i = 0; i < BN_STEM_RULE_COUNT; i++)
+        if (bn_stem_rules[i].strip == 0 || bn_stem_rules[i].strip > BN_STEM_MAX_STRIP)
+            bad++;
+
+    /* The CODEPOINT length invariant, exercised through the HAND-WRITTEN
+     * context-sensitive rules -- the table check above cannot reach them.
+     * Vectors chosen from real divergences found in review. */
+    {
+        static const uint32_t vec[][6] = {
+            { 0x09CDu, 0x09AFu, 0x0983u, 0, 0, 0 },          /* ্যঃ  Ja Phala rewind at k==1 */
+            { 0x0983u, 0x09AEu, 0, 0, 0, 0 },                /* ঃম   Visarga gemination */
+            { 0x0995u, 0x09CDu, 0x09B7u, 0, 0, 0 },          /* ক্ষ  Khio */
+            { 0x09AEu, 0x09CDu, 0x09ACu, 0x09BEu, 0, 0 },    /* ম্বা Ba Phalaa gemination */
+            { 0x0983u, 0, 0, 0, 0, 0 },                      /* ঃ    Visarga, len 1 */
+        };
+        static const size_t vlen[] = { 3, 2, 3, 4, 1 };
+
+        for (size_t v = 0; v < sizeof vlen / sizeof vlen[0]; v++) {
+            for (size_t pi = 0; pi < BN_PROFILE_COUNT; pi++) {
+                uint32_t buf[6];
+                size_t n = vlen[v];
+                for (size_t k = 0; k < n; k++)
+                    buf[k] = vec[v][k];
+                n = bn_fold(buf, n, &bn_profiles[pi]);
+                if (n > vlen[v])
+                    bad++;                 /* a rule GREW the token: invariant broken */
+            }
+        }
+    }
 
     /* Every profile must resolve both ways. */
     for (size_t i = 0; i < BN_PROFILE_COUNT; i++) {

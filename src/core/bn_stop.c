@@ -98,6 +98,7 @@ bn_protectset_init(bn_protectset *set, const bn_profile *p)
         n++;
     }
     set->n = n;
+    set->profile = p->id;
     set->ready = true;
 }
 

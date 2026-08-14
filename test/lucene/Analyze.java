@@ -51,6 +51,8 @@ public class Analyze {
     {"khio_real",   "\u0995\u09CD\u09B7"},          // ক্ষ  ka+hoshonto+SSA - what the comment says
     {"khio_literal","\u0995\u09CD\u09BF"},          // ক্ি  ka+hoshonto+I-KAR - what the code tests
     {"khio_word",   "\u0995\u09CD\u09B7\u09AE\u09BE"}, // ক্ষমা (forgiveness)
+    {"jaPhala_k1", "\u09CD\u09AF\u0983"},   // ্যঃ  Ja Phala rewind at index 1
+    {"visarga_grow","\u0983\uD83D\uDE00"},  // ঃ😀  Visarga gemination byte growth
     // --- normalization cases --------------------------------------------
     {"zwj_rya",          "র‍্যাব"},
     {"zwnj_pair",        "ক‌খ"},

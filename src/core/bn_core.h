@@ -14,11 +14,20 @@
  *     output codepoints <= input codepoints, always.
  *
  * Every transformation either substitutes 1:1, deletes, composes 2->1, or
- * truncates. Nothing grows. Callers therefore size an output buffer at exactly
- * the input length and can never be truncated -- no two-pass sizing, no
- * allocator callback, no failure mode. The same holds for UTF-8 bytes, since
- * every rule target is either Bengali (3 bytes, same as its source) or ASCII
- * (1 byte, smaller). bn_selftest() asserts this over the whole rule set.
+ * truncates. Nothing grows. Callers therefore size a CODEPOINT output buffer at
+ * exactly the input length and can never be truncated.
+ *
+ * THE UTF-8 BYTE INVARIANT IS WEAKER, and an earlier version of this comment
+ * overstated it. Two context-sensitive rules geminate by copying a neighbouring
+ * codepoint, so a 3-byte Bengali codepoint can be overwritten by a 4-byte one:
+ *
+ *     ঃ😀  (U+0983 U+1F600, 7 bytes)  ->  😀😀  (8 bytes)
+ *
+ * Byte length therefore never grows for input drawn from the BMP -- which is
+ * all well-formed Bangla, and all the Postgres parser will hand a dictionary --
+ * but CAN grow by up to one byte per geminated codepoint for arbitrary input,
+ * which bangla_normalize(text) will see. bn_lexize_utf8 sizes for the worst
+ * case and reports BN_ERR_OUTPUT rather than silently mis-reporting.
  */
 
 #ifndef BN_CORE_H
@@ -125,6 +134,7 @@ typedef struct {
     uint32_t cp[BN_PROTECT_COUNT][BN_PROTECT_MAX_CP];
     uint8_t len[BN_PROTECT_COUNT];
     uint16_t n;
+    bn_profile_id profile;   /* folded per-profile; mismatches are a silent bug */
     bool ready;
 } bn_protectset;
 
@@ -136,7 +146,16 @@ bool bn_protectset_contains(const bn_protectset *set, const uint32_t *cp, size_t
 typedef enum {
     BN_LEXEME = 0,  /* out/out_len hold the lexeme */
     BN_STOPWORD,    /* recognized, yields no lexeme */
-    BN_NOT_CLAIMED  /* not Bangla; the next dictionary in the chain should try */
+    BN_NOT_CLAIMED, /* not Bangla; the next dictionary in the chain should try */
+
+    /* Operational failures. Kept DISTINCT from BN_NOT_CLAIMED: the latter is a
+     * linguistic verdict that legitimately hands the token onward, whereas
+     * these mean we could not process it at all. Conflating them would let an
+     * over-long or malformed token silently vanish from an index while looking
+     * like a normal fall-through. The adapter decides policy per code. */
+    BN_ERR_BAD_UTF8,
+    BN_ERR_TOO_LONG,
+    BN_ERR_OUTPUT
 } bn_result;
 
 /* Script-claiming predicate (spec §6.4). Claims a token only when its LETTER
@@ -156,7 +175,12 @@ bn_result bn_lexize(const uint32_t *in, size_t in_len,
                     const bn_profile *p, const bn_stopset *stops,
                     const bn_protectset *prot);
 
-/* Convenience UTF-8 wrapper. out_cap must be >= in_bytes. */
+/* Convenience UTF-8 wrapper.
+ *
+ * out_cap must be >= 4 * (codepoints in `in`). Sizing at in_bytes is ALMOST
+ * always enough and is exactly enough for BMP input, but see the byte-invariant
+ * note at the top: gemination on supplementary codepoints can grow the output.
+ * Insufficient capacity returns BN_ERR_OUTPUT rather than truncating. */
 bn_result bn_lexize_utf8(const char *in, size_t in_bytes,
                          char *out, size_t out_cap, size_t *out_bytes,
                          const bn_profile *p, const bn_stopset *stops,

@@ -14,7 +14,7 @@ CORE_SRC := src/core/bn_utf8.c src/core/bn_normalize.c src/core/bn_fold.c \
 CORE_OBJ := $(CORE_SRC:.c=.o)
 GENERATED := src/core/bn_fold_table.h src/core/bn_stem_table.h src/core/bn_stop_table.h
 
-.PHONY: all clean check rules selftest asan
+.PHONY: all clean check rules selftest asan semgrep verify
 all: bn_cli
 
 bn_cli: $(CORE_OBJ) src/core/bn_cli.o
@@ -42,6 +42,18 @@ selftest: bn_cli
 asan: CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Werror -pedantic \
                 -fsanitize=address,undefined -fno-omit-frame-pointer
 asan: clean bn_cli
+
+# SAST on the C. Containerised for the same reason everything else here is:
+# no host install, reproducible. vendor/ is excluded - it is upstream Java we
+# deliberately do not modify.
+semgrep:
+	docker run --rm --network host -v "$(CURDIR):/src" -w /src semgrep/semgrep:latest \
+	  semgrep --config=p/c --config=p/secrets --metrics=off --error --quiet \
+	  --exclude=vendor --exclude=test/lucene/jars src/ tools/
+
+# Everything a change must pass before it is committed.
+verify: check selftest
+	python3 test/diff/compare.py
 
 clean:
 	rm -f $(CORE_OBJ) src/core/bn_cli.o bn_cli

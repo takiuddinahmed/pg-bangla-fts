@@ -81,7 +81,12 @@ bn_rule_ja_phala(uint32_t *buf, size_t *i, size_t len)
     } else if (k >= 1 && buf[k - 1] == 0x09CDu) {
         len = bn_delete(buf, k, len);
         len = bn_delete(buf, k - 1, len);
-        *i = (k >= 2) ? k - 2 : 0;
+        /* Java does `i -= 2`, which at k==1 yields -1; the for-increment then
+         * makes it 0, so index 0 IS re-examined. Clamping to 0 here would skip
+         * the codepoint just shifted into index 0. Unsigned wraparound is
+         * well-defined and reproduces the Java loop exactly: SIZE_MAX + 1 == 0.
+         * Verified divergence before this fix: ্যঃ gave ঃ instead of হ. */
+        *i = k - 2;
     }
     return len;
 }
