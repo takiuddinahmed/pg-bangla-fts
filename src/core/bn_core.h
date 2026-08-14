@@ -28,7 +28,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "bn_stop_table.h" /* for BN_STOP_COUNT / BN_STOP_MAX_CP */
+#include "bn_stop_table.h"    /* BN_STOP_COUNT / BN_STOP_MAX_CP */
+#include "bn_protect_table.h" /* BN_PROTECT_COUNT / BN_PROTECT_MAX_CP */
 
 /* ---------------------------------------------------------------- profiles */
 
@@ -47,8 +48,11 @@ typedef struct {
     bool aggressive_fold;
 
     /* Minimum codepoints that must REMAIN after a suffix is stripped.
-     * Lucene's value is 2, which lets বাংলা -> বাং destroy the word "Bangla".
-     * Production profiles use 4. */
+     * We use Lucene's value of 2 everywhere. A higher guard was measured to
+     * wreck recall on common short words -- at 4, দেশের stops matching দেশ and
+     * বইটি stops matching বই. The few casualties of a guard of 2 (বাংলা -> বাং)
+     * are rescued individually by the protected-word set below, which is what
+     * Lucene's own stemExclusionSet is for. */
     uint8_t min_stem_cp;
 
     /* Correct Lucene's Khio typo: it tests U+09BF (i-kar) where its own comment
@@ -63,6 +67,8 @@ typedef struct {
     bool strip_joiners;  /* remove ZWJ/ZWNJ (Lucene keeps them) */
     bool map_danda;      /* danda -> space (Lucene has no rule) */
     bool claim_script;   /* decline non-Bangla tokens (Lucene has no concept) */
+    bool use_protected;  /* honour rules/protected.txt (Lucene ships no default
+                          * stemExclusionSet, so lucene-compat must not) */
 } bn_profile;
 
 const bn_profile *bn_profile_by_id(bn_profile_id id);
@@ -112,6 +118,19 @@ typedef struct {
 void bn_stopset_init(bn_stopset *set, const bn_profile *p);
 bool bn_stopset_contains(const bn_stopset *set, const uint32_t *cp, size_t len);
 
+/* Words that must never be stemmed. Same mechanism as stopwords -- stored raw,
+ * folded at init by the same code -- but a different outcome: a protected word
+ * IS emitted as a lexeme, just unstemmed. Hand-curated, not extracted. */
+typedef struct {
+    uint32_t cp[BN_PROTECT_COUNT][BN_PROTECT_MAX_CP];
+    uint8_t len[BN_PROTECT_COUNT];
+    uint16_t n;
+    bool ready;
+} bn_protectset;
+
+void bn_protectset_init(bn_protectset *set, const bn_profile *p);
+bool bn_protectset_contains(const bn_protectset *set, const uint32_t *cp, size_t len);
+
 /* ------------------------------------------------------------------ lexize */
 
 typedef enum {
@@ -134,12 +153,14 @@ bool bn_claims_token(const uint32_t *cp, size_t len);
  * invariant above). `in` and `out` must not overlap. */
 bn_result bn_lexize(const uint32_t *in, size_t in_len,
                     uint32_t *out, size_t *out_len,
-                    const bn_profile *p, const bn_stopset *stops);
+                    const bn_profile *p, const bn_stopset *stops,
+                    const bn_protectset *prot);
 
 /* Convenience UTF-8 wrapper. out_cap must be >= in_bytes. */
 bn_result bn_lexize_utf8(const char *in, size_t in_bytes,
                          char *out, size_t out_cap, size_t *out_bytes,
-                         const bn_profile *p, const bn_stopset *stops);
+                         const bn_profile *p, const bn_stopset *stops,
+                         const bn_protectset *prot);
 
 /* ---------------------------------------------------------------- self-test */
 

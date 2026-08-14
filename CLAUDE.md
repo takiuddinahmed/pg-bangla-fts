@@ -8,10 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 native `tsvector`. PostgreSQL has no Bangla support: Snowball ships no Bengali stemmer, and the
 same Bangla word has multiple legal Unicode encodings that never match each other.
 
-**Current state: pre-implementation.** There is no hand-written C yet and no `Makefile`. What
+**Current state: core implemented, no Postgres layer yet.** `make` builds `bn_cli`; there is no
+`.control`, no install SQL and no `pg_regress` suite. What
 exists is the measurement infrastructure, the differential oracle, vendored upstream rules, the
-rule pipeline with its generated C tables, and the specs. Phase 1 tasks 1–5 of 9 are done; task 6
-(`src/core/` + `bn_cli`) is next.
+rule pipeline with its generated C tables, and the specs. Phase 1 tasks 1–6 of 9 are done; task 7
+(core tests: differential, property/fuzz, native-reviewed gold set) is next.
 
 ## Commands
 
@@ -19,6 +20,11 @@ No build system yet. The harnesses run in Docker — **no host PostgreSQL, no ho
 `sudo`** (passwordless sudo is unavailable on this machine).
 
 ```bash
+make            # build the pure-C core + bn_cli (no PostgreSQL needed)
+make selftest   # assert the length/ordering invariants
+make asan       # ASan + UBSan build
+python3 test/diff/compare.py   # differential vs the frozen Lucene oracle
+
 # rule pipeline (Python is BUILD-TIME ONLY; generated headers are committed)
 python3 tools/genrules.py check       # generated headers match rules/ ? (CI gate)
 python3 tools/genrules.py validate    # rules/*.tsv obey the selection semantics
@@ -101,9 +107,12 @@ Not everything can be a table, and the spec originally got this wrong:
 
 | Profile | Fold | Min stem | Purpose |
 |---|---|---|---|
-| `conservative` | conservative | 4 | Production default |
-| `aggressive` | aggressive | 4 | Recall-leaning |
-| `lucene-compat` | aggressive | 2 | **Differential oracle only** — reproduces Lucene exactly, bugs included |
+| `conservative` | conservative | 2 + protected list | Production default |
+| `aggressive` | aggressive | 2 + protected list | Recall-leaning |
+| `lucene-compat` | aggressive | 2, no protection | **Differential oracle only** — reproduces Lucene exactly, bugs included |
+
+`rules/protected.txt` is the only hand-curated rules file: words never stemmed, rescuing the few
+short words a guard of 2 damages. Raising the guard instead was measured to wreck recall.
 
 `lucene-compat` exists so the differential test is meaningful. Because Lucene's normalizer folds
 aggressively by default, `conservative` is *by construction* not byte-comparable to Lucene — do not

@@ -38,7 +38,8 @@ main(int argc, char **argv)
     int min_override = -1;   /* tuning aid for gold-set work; not a product knob */
     char line[MAXLINE];
     const bn_profile *p;
-    static bn_stopset stops;   /* static: ~15 KB, too big for the stack */
+    static bn_stopset stops;
+    static bn_protectset prot;   /* static: ~15 KB, too big for the stack */
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--selftest") == 0) {
@@ -70,6 +71,7 @@ main(int argc, char **argv)
         p = &tuned;
     }
     bn_stopset_init(&stops, p);
+    bn_protectset_init(&prot, p);
 
     while (fgets(line, sizeof line, stdin) != NULL) {
         size_t n = strlen(line);
@@ -81,7 +83,7 @@ main(int argc, char **argv)
         if (strcmp(stage, "lexize") == 0) {
             char out[MAXLINE];
             size_t ob = 0;
-            bn_result r = bn_lexize_utf8(line, n, out, sizeof out, &ob, p, &stops);
+            bn_result r = bn_lexize_utf8(line, n, out, sizeof out, &ob, p, &stops, &prot);
 
             if (r == BN_LEXEME)
                 printf("%s\tLEXEME\t%.*s\n", line, (int) ob, out);

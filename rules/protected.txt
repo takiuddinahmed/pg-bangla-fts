@@ -1,0 +1,20 @@
+# pg_bangla_fts -- words that must NEVER be stemmed.
+#
+# HAND-CURATED. Unlike every other file in rules/, this one is not extracted
+# from Lucene -- it is our own editorial list, and it needs native-speaker
+# curation. Lucene has the same concept (BengaliAnalyzer's stemExclusionSet),
+# so this is idiomatic rather than a deviation.
+#
+# WHY IT EXISTS: the stem guard is a single number and cannot serve both goals.
+# At min=2 common inflections collapse correctly (দেশ/দেশের/দেশে -> দেশ) but a
+# few short words are destroyed. This list rescues those individually instead of
+# raising the guard and wrecking recall for everything.
+#
+# Entries are matched AFTER normalization and folding, so write them in ordinary
+# orthography; the folded form is computed at init.
+#
+# SEED LIST ONLY -- every entry below is one measured casualty at min=2.
+# Taki: please add anything you find that stemming damages.
+
+বাংলা      # -> বাং   ("Bangla" itself)
+ছেলে       # -> ছে    (boy)

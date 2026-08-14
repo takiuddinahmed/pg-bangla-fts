@@ -396,9 +396,19 @@ available for experimentation.
 
 | Profile | Fold | Guard | Stage order | Purpose |
 |---|---|---|---|---|
-| `conservative` | conservative | **min stem 4** | stopword → stem | Default. Precision-leaning. Keeps বাংলা intact. |
-| `aggressive` | aggressive | min stem 4 | stopword → stem | Recall-leaning. |
-| `lucene-compat` | aggressive | **min stem 2** (Lucene's) | stopword → stem | Differential-test oracle only. Reproduces Lucene exactly, bugs included. Not for production. |
+| `conservative` | conservative | **min stem 2 + protected list** | stopword → stem | Default. Precision-leaning. |
+| `aggressive` | aggressive | min stem 2 + protected list | stopword → stem | Recall-leaning. |
+| `lucene-compat` | aggressive | min stem 2, **no protected list** | stopword → stem | Differential-test oracle only. Reproduces Lucene exactly, bugs included. Not for production. |
+
+**Correction (measured).** An earlier draft set the production guard to 4 on the strength of a
+single example (বাংলা → বাং). Across word families that proved far too blunt: at 4, দেশের stops
+matching দেশ and বইটি stops matching বই — a serious recall failure on very common words. Only
+2 of 5 test families collapsed correctly, versus 4 of 5 at a guard of 2.
+
+The guard is therefore Lucene's 2, with the few casualties rescued individually by
+`rules/protected.txt` — a hand-curated list of words never stemmed. This is idiomatic rather
+than a deviation: Lucene's own `BengaliAnalyzer` carries a `stemExclusionSet` for exactly this.
+`lucene-compat` disables it, since Lucene ships no default exclusion set.
 
 All three share the same stage order, because Lucene's measured order and the Postgres
 convention turned out to be identical (§6.6). The only axes that vary are the fold tier and the

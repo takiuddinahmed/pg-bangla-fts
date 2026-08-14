@@ -408,8 +408,43 @@ def gen_stop() -> str:
     return "\n".join(out) + "\n"
 
 
+def gen_protect() -> str:
+    """Hand-curated words that must never be stemmed.
+
+    Not extracted from Lucene -- our own editorial list, mirroring Lucene's
+    stemExclusionSet concept. Stored raw and folded at init, exactly like the
+    stopwords, so there is one fold implementation rather than two.
+    """
+    words = []
+    for ln in (RULES / "protected.txt").read_text(encoding="utf-8").splitlines():
+        ln = ln.split("#")[0].strip()
+        if ln:
+            words.append(ln)
+    if len(set(words)) != len(words):
+        die("duplicate entries in rules/protected.txt")
+    longest = max((len(w) for w in words), default=1)
+
+    out = [BANNER.format(src="protected.txt"),
+           "#ifndef BN_PROTECT_TABLE_H", "#define BN_PROTECT_TABLE_H", "",
+           "#include <stdint.h>", "",
+           "/* Raw, UNFOLDED. Folded at init by the same code that folds",
+           " * documents -- see gen_protect() for why. */", "",
+           f"#define BN_PROTECT_COUNT {len(words)}",
+           f"#define BN_PROTECT_MAX_CP {longest}", ""]
+    for i, w in enumerate(words):
+        lit = ", ".join(f"0x{ord(c):04X}" for c in w)
+        out.append(f"static const uint32_t bn_prot_{i}[{len(w)}] = {{ {lit} }};")
+    out += ["", "typedef struct { uint8_t len; const uint32_t *cp; } bn_protect_word;", "",
+            "static const bn_protect_word bn_protect_words[BN_PROTECT_COUNT] = {"]
+    for i, w in enumerate(words):
+        out.append(f"    {{ {len(w)}, bn_prot_{i} }},  /* {w} */")
+    out += ["};", "", "#endif /* BN_PROTECT_TABLE_H */"]
+    return "\n".join(out) + "\n"
+
+
 ARTIFACTS = {
     "bn_fold_table.h": gen_fold,
+    "bn_protect_table.h": gen_protect,
     "bn_stem_table.h": gen_stem,
     "bn_stop_table.h": gen_stop,
 }

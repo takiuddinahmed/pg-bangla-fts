@@ -11,12 +11,12 @@
 /* ---------------------------------------------------------------- profiles */
 
 static const bn_profile bn_profiles[] = {
-    /* id                      name            aggr  stem  khio  joiners danda claim */
-    { BN_PROFILE_CONSERVATIVE, "conservative", false, 4,   true,  true,  true,  true },
-    { BN_PROFILE_AGGRESSIVE,   "aggressive",   true,  4,   true,  true,  true,  true },
+    /* id                      name           aggr stem khio joinr danda claim prot */
+    { BN_PROFILE_CONSERVATIVE, "conservative",false, 2,  true, true, true, true, true },
+    { BN_PROFILE_AGGRESSIVE,   "aggressive",  true,  2,  true, true, true, true, true },
     /* lucene-compat MUST reproduce Lucene exactly -- its bugs, and ONLY its
      * behaviours -- or the differential test proves nothing. */
-    { BN_PROFILE_LUCENE_COMPAT,"lucene-compat",true,  2,   false, false, false, false },
+    { BN_PROFILE_LUCENE_COMPAT,"lucene-compat",true, 2,  false,false,false,false,false },
 };
 #define BN_PROFILE_COUNT (sizeof bn_profiles / sizeof bn_profiles[0])
 
@@ -80,7 +80,8 @@ bn_claims_token(const uint32_t *cp, size_t len)
 bn_result
 bn_lexize(const uint32_t *in, size_t in_len,
           uint32_t *out, size_t *out_len,
-          const bn_profile *p, const bn_stopset *stops)
+          const bn_profile *p, const bn_stopset *stops,
+          const bn_protectset *prot)
 {
     size_t len;
 
@@ -106,7 +107,11 @@ bn_lexize(const uint32_t *in, size_t in_len,
     if (stops != NULL && bn_stopset_contains(stops, out, len))
         return BN_STOPWORD;
 
-    len = bn_stem(out, len, p);
+    /* Protected words are emitted unstemmed. Checked after folding, like
+     * stopwords, because that is the form the stemmer would see. */
+    if (!p->use_protected || prot == NULL ||
+        !bn_protectset_contains(prot, out, len))
+        len = bn_stem(out, len, p);
     if (len == 0)
         return BN_NOT_CLAIMED;
 
@@ -117,7 +122,8 @@ bn_lexize(const uint32_t *in, size_t in_len,
 bn_result
 bn_lexize_utf8(const char *in, size_t in_bytes,
                char *out, size_t out_cap, size_t *out_bytes,
-               const bn_profile *p, const bn_stopset *stops)
+               const bn_profile *p, const bn_stopset *stops,
+          const bn_protectset *prot)
 {
     uint32_t cp_in[512], cp_out[512];
     size_t n, ol = 0;
@@ -130,7 +136,7 @@ bn_lexize_utf8(const char *in, size_t in_bytes,
     if (n == (size_t) -1)
         return BN_NOT_CLAIMED;   /* malformed: never raise from the core */
 
-    r = bn_lexize(cp_in, n, cp_out, &ol, p, stops);
+    r = bn_lexize(cp_in, n, cp_out, &ol, p, stops, prot);
     if (r != BN_LEXEME)
         return r;
 
