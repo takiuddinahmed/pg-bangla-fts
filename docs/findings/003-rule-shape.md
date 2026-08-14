@@ -7,7 +7,7 @@
 
 ---
 
-## 1. The stemmer: 105 suffixes, and Lucene DOES have a length guard
+## 1. The stemmer: 105 listed / 104 distinct suffixes, and Lucene DOES have a length guard
 
 | Strip | Guard | Min remaining | Suffixes |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | 3 | `len > 4` | 2 | 27 |
 | 2 | `len > 3` | 2 | 23 |
 | 1 | `len > 2` | 2 | 7 |
-| | | | **105 total** |
+| | | | **105 listed, 104 distinct** |
 
 **Correction.** The spec said the stemmer has "a **minimum-stem-length guard** Lucene lacks."
 Lucene does not lack one — every rule requires `len > strip + 1`, i.e. **at least 2 codepoints
@@ -34,7 +34,7 @@ strips and leaves 3. A guard of 4 blocks it.
 
 ## 2. The normalizer is NOT a flat codepoint table
 
-Nine conditional branches. Of the 13 normalization rules, **four are context-sensitive** and
+Nine conditional branches. Of the **14** normalization cases, **four are context-sensitive** and
 cannot be expressed as a codepoint→codepoint mapping:
 
 | Rule | Why it is not a simple mapping |
@@ -44,7 +44,7 @@ cannot be expressed as a codepoint→codepoint mapping:
 | **Ba Phalaa** ্ব | Lookbehind at −1 *and* −3, three branches, and **gemination** — copies the codepoint at −2 over −1 |
 | **Visarga** ঃ | Depends on position *and* total length (`len <= 3` → হ, else delete); mid-word it geminates by copying the next codepoint |
 
-The remaining nine are simple substitutions or deletions: delete ঁ; ী→ি; ূ→ু; ঙ→ং; শ→স; ষ→স;
+The remaining **ten** are simple substitutions or deletions: delete ঁ; ী→ি; ূ→ু; ঙ→ং; শ→স; ষ→স;
 ণ→ন; ড়→র; ঢ়→র; ৎ→ত.
 
 **Correction.** Spec §5.3 specified `rules/fold.tsv` as "codepoint mappings, tagged
@@ -56,7 +56,7 @@ context, or whether rules operate on codepoints versus grapheme clusters.
 
 Split by rule kind rather than inventing a rule DSL:
 
-- **`rules/fold.tsv`** keeps the nine simple substitutions, tier-tagged. Generated into a C
+- **`rules/fold.tsv`** keeps the ten simple rules (9 substitutions + 1 deletion), tier-tagged. Generated into a C
   lookup table and, later, into the Phase 3 SQL backend.
 - **The four context-sensitive rules are hand-written C** in `src/core/bn_fold.c`, one function
   each, each carrying a comment citing the Lucene source lines it derives from.
@@ -77,8 +77,15 @@ Flagged for native-speaker adjudication rather than blind porting:
 - **Ba Phalaa** guards one branch with `i - 5 >= 0 && s[i - 3] == '্'`, a very specific
   window that may not generalise.
 
-Neither is a portability question — it is a question about what is *correct for Bangla*, which
-only the reviewed gold set can answer. If Lucene is wrong, `lucene-compat` must reproduce the
+- **A duplicate suffix.** `তে` is listed twice in the 2-strip group (`BengaliStemmer.java` lines
+  134 and 148). Behaviourally inert — the `||` chain short-circuits, so the second test is dead
+  code — but it means the group holds 22 distinct suffixes, not 23, and the file's total is 105
+  listed / **104 distinct**. Found by `tools/genrules.py`, which deduplicates at extraction and
+  reports it; the validator stays strict so any future duplicate fails loudly rather than being
+  silently absorbed.
+
+Neither of the first two is a portability question — each is a question about what is *correct
+for Bangla*, which only the reviewed gold set can answer. If Lucene is wrong, `lucene-compat` must reproduce the
 bug faithfully while `conservative` fixes it; that divergence is exactly what named profiles
 exist for.
 

@@ -8,24 +8,36 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 native `tsvector`. PostgreSQL has no Bangla support: Snowball ships no Bengali stemmer, and the
 same Bangla word has multiple legal Unicode encodings that never match each other.
 
-**Current state: pre-implementation.** There is no C code, no `Makefile`, and no build yet. What
-exists is the measurement infrastructure, the differential oracle, vendored upstream rules, and
-the specs. Phase 1 tasks 1–4 of 9 are done; task 5 (`tools/genrules.py`) is next.
+**Current state: pre-implementation.** There is no hand-written C yet and no `Makefile`. What
+exists is the measurement infrastructure, the differential oracle, vendored upstream rules, the
+rule pipeline with its generated C tables, and the specs. Phase 1 tasks 1–5 of 9 are done; task 6
+(`src/core/` + `bn_cli`) is next.
 
 ## Commands
 
-There is no build system yet. Everything currently runs in Docker — **no host PostgreSQL, no
-host JDK, and no `sudo`** (passwordless sudo is unavailable on this machine).
+No build system yet. The harnesses run in Docker — **no host PostgreSQL, no host JDK, and no
+`sudo`** (passwordless sudo is unavailable on this machine).
 
 ```bash
-./test/matrix/run-matrix.sh                 # parser behaviour across PG 14-18 x glibc/musl
-./test/matrix/run-matrix.sh postgres:18     # one environment (much faster)
+# rule pipeline (Python is BUILD-TIME ONLY; generated headers are committed)
+python3 tools/genrules.py check       # generated headers match rules/ ? (CI gate)
+python3 tools/genrules.py validate    # rules/*.tsv obey the selection semantics
+python3 tools/genrules.py generate    # rules/*.tsv -> src/core/*_table.h
+python3 tools/genrules.py extract     # re-derive rules/ from vendor/lucene/ (rare)
+python3 tools/genrules.py all         # extract + validate + generate + check
 
+# harnesses
+./test/matrix/run-matrix.sh                 # parser behaviour, PG 14-18 x glibc/musl
+./test/matrix/run-matrix.sh postgres:18     # one environment (much faster)
 ./test/lucene/run-lucene.sh                 # regenerate the Lucene differential oracle
 ```
 
-Both write golden files. Container startup is occasionally flaky; `run-matrix.sh` **fails loudly**
-on a zero-token probe rather than freezing an empty golden — just re-run the affected image.
+`extract` is deliberately rare and its output is committed: it re-parses the vendored Java, so
+running it against a different Lucene version silently changes the rules. `check` is the CI gate —
+it fails if the committed headers drift from `rules/`.
+
+Golden files: container startup is occasionally flaky, and `run-matrix.sh` **fails loudly** on a
+zero-token probe rather than freezing an empty golden — just re-run the affected image.
 
 ## The one rule that matters most
 
@@ -77,11 +89,11 @@ order.
 
 Not everything can be a table, and the spec originally got this wrong:
 
-- **9 simple** codepoint substitutions → `rules/fold.tsv`, generated.
+- **10 simple** rules (9 substitutions + 1 deletion) → `rules/fold.tsv`, generated.
 - **4 context-sensitive** rules (Khio, Ja Phala, Ba Phalaa, Visarga) → hand-written C, because
   they need lookahead, lookbehind, position and length predicates, and in two cases *gemination*.
   Each must cite the Lucene source it derives from and be covered by oracle-generated test vectors.
-- **105 suffix rules** → `rules/suffixes.tsv`. Formal selection semantics (at most one rule fires;
+- **104 distinct suffix rules** (105 listed upstream, one duplicate) → `rules/suffixes.tsv`. Formal selection semantics (at most one rule fires;
   longest strip first; **units are codepoints, never bytes or grapheme clusters**) are in
   `docs/findings/003-rule-shape.md` §5 and must be settled before the validator is written.
 

@@ -204,14 +204,14 @@ and minimum lengths interact. They are now written down in
 `docs/findings/003-rule-shape.md` §5. **Units are codepoints** — never bytes, never
 grapheme clusters.
 
-**Not everything can be data.** Reading the vendored sources showed that 4 of the 13
+**Not everything can be data.** Reading the vendored sources showed that 4 of the 14
 normalization rules — Khio, Ja Phala, Ba Phalaa and Visarga — are context-sensitive, with
 lookahead, lookbehind, position and length predicates, and in two cases *gemination* (copying a
 neighbouring codepoint). A codepoint→codepoint table cannot express them.
 
 The split is therefore by rule kind, not a general rule DSL:
 
-- the **9 simple** substitutions live in `rules/fold.tsv`, tier-tagged and generated;
+- the **10 simple** rules (9 substitutions + 1 deletion) live in `rules/fold.tsv`, tier-tagged and generated;
 - the **4 context-sensitive** rules are hand-written C in `src/core/bn_fold.c`, one function
   each, each citing the Lucene source it derives from;
 - **all 4 are covered by test vectors generated from the Lucene oracle**, so hand-written does
@@ -277,7 +277,7 @@ pull a Latin token into the Bangla stemmer, and must not enter suffix stripping 
 
 ### 6.5 Stem
 
-Longest-match-first over **105** suffix rules ported from Lucene, with the
+Longest-match-first over **104 distinct** suffix rules ported from Lucene (105 listed upstream; one is a duplicate), with the
 **minimum-stem-length guard raised from Lucene's 2 to 4** in the conservative profile.
 
 *An earlier draft said Lucene "lacks" a guard. It does not — every rule requires
