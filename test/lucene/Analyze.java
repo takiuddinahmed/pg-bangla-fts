@@ -53,6 +53,7 @@ public class Analyze {
     {"khio_word",   "\u0995\u09CD\u09B7\u09AE\u09BE"}, // ক্ষমা (forgiveness)
     {"jaPhala_k1", "\u09CD\u09AF\u0983"},   // ্যঃ  Ja Phala rewind at index 1
     {"visarga_grow","\u0983\uD83D\uDE00"},  // ঃ😀  Visarga gemination byte growth
+    {"visarga_chandra", "\u0983\u0981"},      // ঃঁ visarga gemination then chandrabindu
     // --- normalization cases --------------------------------------------
     {"zwj_rya",          "র‍্যাব"},
     {"zwnj_pair",        "ক‌খ"},

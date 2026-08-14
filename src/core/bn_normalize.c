@@ -30,48 +30,38 @@ static const struct { uint32_t base, composed; } bn_nukta_pairs[] = {
 #define BN_DIGIT_ZERO 0x09E6u
 #define BN_DIGIT_NINE 0x09EFu
 
-size_t
-bn_normalize(uint32_t *buf, size_t len, const bn_profile *p)
+/* Two sub-passes, and the ORDER IS LOAD-BEARING.
+ *
+ * Joiners must go FIRST. A nukta separated from its base by a ZWNJ --
+ * ঢ ZWNJ ় -- is not adjacent, so a composition check that runs first simply
+ * misses it, and the word never matches its composed spelling. Found by the
+ * property tests: with composition first, normalize was not idempotent, because
+ * a second pass composed what the first had just made adjacent.
+ *
+ * Lucene does not have this bug only because Lucene does not handle joiners at
+ * all. This stage is ours, so the ordering is ours to get right.
+ */
+static size_t
+bn_strip_and_fold(uint32_t *buf, size_t len, const bn_profile *p)
 {
     size_t r = 0, w = 0;
 
     while (r < len) {
         uint32_t c = buf[r];
 
-        /* Compose base + nukta. Must run before anything else, because the fold
-         * rules are keyed on the composed forms. */
-        if (r + 1 < len && buf[r + 1] == BN_NUKTA) {
-            bool composed = false;
-            for (size_t k = 0; k < BN_NUKTA_PAIRS; k++) {
-                if (c == bn_nukta_pairs[k].base) {
-                    buf[w++] = bn_nukta_pairs[k].composed;
-                    r += 2;
-                    composed = true;
-                    break;
-                }
-            }
-            if (composed) continue;
-            /* A nukta on any other base has no precomposed form. Keep both
-             * codepoints rather than inventing one or silently dropping the
-             * mark -- either would change the word. */
-        }
-
-        /* Joiners: invisible, and they make two spellings of one word unequal. */
         if (p->strip_joiners && (c == BN_ZWNJ || c == BN_ZWJ)) { r++; continue; }
 
         /* Bangla digits are classified as LETTERS by the parser (measured), so
          * they arrive inside word tokens and would reach the stemmer. Fold them
-         * to ASCII here; bn_claims_token then declines digit-only tokens, so
-         * they never enter suffix stripping. */
+         * to ASCII here; bn_claims_token then declines digit-only tokens. */
         if (c >= BN_DIGIT_ZERO && c <= BN_DIGIT_NINE) {
             buf[w++] = 0x0030u + (c - BN_DIGIT_ZERO);
             r++;
             continue;
         }
 
-        /* Danda already classifies as punctuation, so the parser splits on it
-         * and we rarely see one. Mapping it defensively costs nothing and
-         * removes the dependence on that classification holding everywhere. */
+        /* Danda already classifies as punctuation, so the parser splits on it.
+         * Mapping it defensively removes the dependence on that holding. */
         if (p->map_danda && (c == BN_DANDA || c == BN_DDANDA)) {
             buf[w++] = 0x0020u;
             r++;
@@ -82,4 +72,44 @@ bn_normalize(uint32_t *buf, size_t len, const bn_profile *p)
         r++;
     }
     return w;
+}
+
+/* Compose base + nukta into the three precomposed forms. Runs AFTER joiner
+ * removal so that separated pairs are adjacent by now. No cascade is possible:
+ * the composed results (U+09DC/09DD/09DF) are not themselves nukta bases. */
+static size_t
+bn_compose_nukta(uint32_t *buf, size_t len)
+{
+    size_t r = 0, w = 0;
+
+    while (r < len) {
+        uint32_t c = buf[r];
+        bool composed = false;
+
+        if (r + 1 < len && buf[r + 1] == BN_NUKTA) {
+            for (size_t k = 0; k < BN_NUKTA_PAIRS; k++) {
+                if (c == bn_nukta_pairs[k].base) {
+                    buf[w++] = bn_nukta_pairs[k].composed;
+                    r += 2;
+                    composed = true;
+                    break;
+                }
+            }
+        }
+        if (composed)
+            continue;
+
+        /* A nukta on any other base has no precomposed form. Keep both
+         * codepoints rather than inventing one or dropping the mark. */
+        buf[w++] = c;
+        r++;
+    }
+    return w;
+}
+
+size_t
+bn_normalize(uint32_t *buf, size_t len, const bn_profile *p)
+{
+    len = bn_strip_and_fold(buf, len, p);
+    return bn_compose_nukta(buf, len);
 }

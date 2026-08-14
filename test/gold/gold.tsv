@@ -1,0 +1,48 @@
+# pg_bangla_fts gold set -- the ONLY oracle for linguistic correctness.
+#
+# Differential testing proves faithfulness to Lucene INCLUDING Lucene's mistakes.
+# It certified বাংলা -> বাং without complaint. Only a Bangla speaker can say what
+# is actually right, so this file is authored to be reviewed by one.
+#
+# status column:
+#   ok      reviewed by a Bangla speaker and asserted correct. The runner FAILS
+#           if behaviour ever changes -- these are regression locks.
+#   review  current behaviour, NOT yet adjudicated. The runner reports drift but
+#           does not fail. Change to `ok` once confirmed, or fix the code.
+#
+# Taki: read the conservative column. If a row is right, change `review` to `ok`.
+# If it is wrong, say so and we change the code, not this file.
+#
+# word	status	conservative	aggressive	rationale
+বাংলা	review	বাংলা	বাংলা	the language name; protected from stemming
+বাংলাদেশ	review	বাংলাদেশ	বাংলাদেস	compound; should keep দেশ recognisable
+বাংলাদেশের	review	বাংলাদেশ	বাংলাদেস	genitive of বাংলাদেশ; must match it
+দেশ	review	দেশ	দেস	base noun
+দেশের	review	দেশ	দেস	genitive; must match দেশ
+দেশে	review	দেশ	দেস	locative; must match দেশ
+বই	review	বই	বই	short base noun
+বইটি	review	বই	বই	classifier -টি; must match বই
+বইগুলো	review	বই	বই	plural -গুলো; must match বই
+মানুষ	review	মানুষ	মানুস	base noun with ষ
+মানুষের	review	মানুষ	মানুস	genitive; must match মানুষ
+ছেলে	review	ছেলে	ছেলে	short noun; protected
+ছেলেরা	review	ছেল	ছেল	plural -রা; SPLITS from ছেলে today (েরা fires first)
+ছেলেটি	review	ছেলে	ছেলে	classifier; matches ছেলে today
+বড়	review	বড়	বর	precomposed ড় (U+09DC)
+বড়	review	বড়	বর	DECOMPOSED ড + nukta; MUST equal the precomposed row
+পড়া	review	পড়	পর	read; must stay distinct from পরা (wear) in conservative
+পরা	review	পর	পর	wear; minimal pair with পড়া
+চাঁদ	review	চাদ	চাদ	chandrabindu deleted by the conservative tier
+ক্ষমা	review	ক্ষম	খম	ক্ষ conjunct; Lucene's Khio typo means it is not folded to খ
+লক্ষ	review	<STOPWORD>	<STOPWORD>	another ক্ষ word
+র‍্যাব	review	র্যা	রে	contains ZWJ; joiner stripped
+১২৩	review	<NOT_CLAIMED>	<NOT_CLAIMED>	Bangla digits; folded to ASCII then NOT claimed
+২০২৪সাল	review	2024সাল	2024সাল	digits fused to a word
+থেকে	review	<STOPWORD>	<STOPWORD>	stopword ending in a stemmable suffix
+এই	review	<STOPWORD>	<STOPWORD>	plain stopword
+আমাদের	review	<STOPWORD>	<STOPWORD>	stopword ending in ের
+café	review	<NOT_CLAIMED>	<NOT_CLAIMED>	Latin with a diacritic; must not be claimed
+PostgreSQLবাংলা	review	<NOT_CLAIMED>	<NOT_CLAIMED>	mixed script; must not be claimed
+শিক্ষা	review	শিক্ষ	সিকখ	ক্ষ + aggressive শ->স interaction
+বিষ	review	বিষ	বিস	ষ; conservative keeps it distinct from বিস
+বিস	review	বিস	বিস	minimal pair with বিষ
