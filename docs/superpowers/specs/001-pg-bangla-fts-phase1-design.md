@@ -517,13 +517,22 @@ Ordered so that anything capable of invalidating later work happens first.
 |---|---|---|---|
 | 1 | Containerised PG test environments (Docker; no host install, no `sudo`) | **done** | everything |
 | 2 | Run the in-database parser × major × libc matrix | **done** — see §4.1 | the whole architecture |
-| 3 | Pin Lucene version, stage order, normalization tables, stopword behaviour, analyzer construction | next | core, generator, all goldens |
-| 4 | Freeze profile semantics and the rules schema, including formal rule-selection semantics | | generator and validator |
-| 5 | `tools/genrules.py` + validator | | core |
-| 6 | `src/core/` + `bn_cli` | | — |
+| 3 | Pin Lucene version, stage order, normalization tables, stopword behaviour, analyzer construction | **done** — see §6.6, findings/002 | core, generator, all goldens |
+| 4 | Freeze profile semantics and the rules schema, including formal rule-selection semantics | **done** — see §8, findings/003 | generator and validator |
+| 5 | `tools/genrules.py` + validator | **done** | core |
+| 6 | `src/core/` + `bn_cli` | **next** | — |
 | 7 | Core tests: differential, property, native-reviewed gold set | | quality gate before any Postgres code |
 | 8 | `src/pg/` dictionary + `bangla` configuration + `pg_regress` + end-to-end metamorphic tests | | — |
 | 9 | Packaging, upgrade and reindex documentation | | — |
+
+**Phase 1 is NOT done: 5 of 9.** Nothing is installable yet — there is no `Makefile`, no
+`.control`, no install SQL, no hand-written C and no `pg_regress` suite. What exists is the
+measurement infrastructure, the differential oracle, the vendored rules and the generated tables.
+The extension itself begins at task 6.
+
+Keep this table current as tasks land. It went stale between tasks 2 and 5, which made the
+project's actual state unanswerable from the documents — the failure mode these specs exist to
+prevent.
 
 Task 2 ran before any code was written, and it was worth it: it invalidated three predictions,
 moved the version floor, and deleted an entire wrapper API from the design. The original
