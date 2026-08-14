@@ -1,0 +1,57 @@
+pg_bangla_fts
+Copyright 2026 the pg_bangla_fts authors
+
+pg_bangla_fts is distributed under the PostgreSQL License. See LICENSE.
+
+================================================================================
+Apache Lucene
+================================================================================
+
+This product includes software developed by
+The Apache Software Foundation (https://www.apache.org/).
+
+The following files in vendor/lucene/ are unmodified copies of Apache Lucene
+9.11.1 sources, retained verbatim with their original Apache License 2.0
+headers intact, for attribution and for diffing against our C port:
+
+    vendor/lucene/BengaliAnalyzer.java
+    vendor/lucene/BengaliNormalizer.java
+    vendor/lucene/BengaliStemmer.java
+    vendor/lucene/IndicNormalizer.java
+
+They are licensed under the Apache License, Version 2.0. You may obtain a copy
+of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+Code in this project derived from these files -- including generated rule
+tables produced by tools/genrules.py from rules/ data that originates in them --
+remains derived material subject to the Apache License 2.0, and carries this
+notice into the generated artifacts.
+
+Source: https://github.com/apache/lucene, tag releases/lucene/9.11.1
+
+================================================================================
+Bengali stopword list
+================================================================================
+
+    vendor/lucene/stopwords.txt
+
+Created by Jacques Savoy and distributed under the BSD license.
+See http://members.unine.ch/jacques.savoy/clef/index.html
+
+The file's original provenance header is preserved verbatim and must not be
+stripped when the list is transformed or regenerated.
+
+================================================================================
+Referenced algorithms (not code)
+================================================================================
+
+The Bengali normalization and stemming rules implement algorithms described in:
+
+  - P. Sengupta and B. B. Chaudhuri, "Natural Language Processing in an Indian
+    Language (Bengali)-I: Verb Phrase Analysis"
+  - N. UzZaman and M. Khan, "A Double Metaphone encoding for Bangla and its
+    application in spelling checker", CRBLP, BRAC University
+
+Algorithms are not subject to copyright; the Apache-licensed implementations
+above are. Where this project implements from a published description rather
+than porting code, that is recorded in the relevant design document.

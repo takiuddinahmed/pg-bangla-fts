@@ -232,7 +232,8 @@ every supported locale. Task 3 confirms whether the dependence was real.
 
 ### 6.3 Stopword
 
-147 entries, Jacques Savoy, BSD. The stopword list is passed through **the same normalization
+**118** entries, Jacques Savoy, BSD (an earlier draft said 147, taken from a web summary; the
+vendored file has 118). The stopword list is passed through **the same normalization
 and folding** as documents, with duplicate detection after folding. Not stemmed.
 
 Returns the stopword result form from §4.3 — never `NULL`.
@@ -259,8 +260,17 @@ pull a Latin token into the Bangla stemmer, and must not enter suffix stripping 
 ### 6.5 Stem
 
 Longest-match-first over ~106 suffix rules ported from Lucene, plus a **minimum-stem-length
-guard** Lucene lacks. Without it a 3-character suffix rule applied to a 4-character word
-leaves a 1-character stem that matches nearly everything.
+guard** Lucene lacks.
+
+The guard is not hypothetical. Measured on Lucene 9.11.1:
+
+```
+বাংলা  ->  বাং          Lucene strips লা and destroys the word "Bangla" itself
+```
+
+বাংলা is not বাং + a `লা` inflection — this is plain over-stripping on a short word. It is also
+a clean illustration of the limit of differential testing: a test asserting "identical to
+Lucene" would certify this result forever. Only the native-speaker-reviewed gold set catches it.
 
 The guard is an independent option from the fold tier. Bundling them would make behaviour
 hard to reason about and indexes fragile.
@@ -270,10 +280,18 @@ hard to reason about and indexes fragile.
 Normalize → fold → stopword → stem, with stopword before stem so folded spelling variants of
 stopwords are caught.
 
-**Open:** Lucene's `BengaliAnalyzer` appears to apply stopwords *after* stemming, the reverse
-of the Postgres `snowball` convention. This must be pinned from Lucene source **before** core
-is implemented (§13), because stage order changes observable output and would invalidate the
-differential oracle and the generated goldens.
+**Measured and closed.** Lucene 9.11.1 removes stopwords **before** stemming — the same order
+specified above. Evidence: `থেকে` is a stopword that stems to `থে`, which is *not* a stopword;
+the analyzer emits nothing, so the stopword filter must have seen the unstemmed form. Full
+reasoning in `docs/findings/2026-08-15-lucene-stage-order.md`.
+
+*The original draft guessed the opposite — that Lucene applied stopwords after stemming, "the
+reverse of the Postgres convention." There is no conflict: matching Lucene and being idiomatic
+in Postgres want the same order.*
+
+**Also measured:** Lucene preserves the positional gap left by a removed stopword
+(`posIncr=2`). Postgres does the same, but `pg_regress` must **assert** it rather than assume
+it — two implementations can emit byte-identical terms and still disagree on phrase queries.
 
 ## 7. Public API
 
@@ -498,7 +516,7 @@ memory-context correctness. "The tokens look right" is not sufficient evidence.
 
 | # | Question | Status |
 |---|---|---|
-| 1 | Lucene stage order — stopwords before or after stemming? | **open** — blocks task 6, resolve in task 3 |
+| 1 | Lucene stage order — stopwords before or after stemming? | **closed** by measurement — *before* (§6.6) |
 | 2 | Query normalization point — before or after tsquery parsing? | **closed** by architecture (§7.3) |
 | 3 | Lexeme length policy — reject, omit, or truncate at the limit? | **open** — blocks task 8 |
 | 4 | Supported libc/locale matrix — how narrowly scoped? | **closed** by measurement (§4.1, §10.2) |
